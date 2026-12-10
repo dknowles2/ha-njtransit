@@ -6,7 +6,7 @@ coverage==7.14.1
 # `homeassistant` below asks for.
 home-assistant-frontend==20260624.6
 homeassistant==2026.7.4
-mypy==2.3.0
+mypy==2.4.1
 pillow==12.2.0
 pip>=26.2
 pytest_homeassistant_custom_component==0.13.348
