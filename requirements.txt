@@ -1,4 +1,4 @@
-coverage==7.14.1
+coverage==7.18.0
 # Home Assistant's own dependency, but `pytest_homeassistant_custom_component`
 # leaves it out to stay small. The integration serves a Lovelace card, so it
 # declares `frontend` in its manifest, and without this every test that sets
