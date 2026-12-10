@@ -4,7 +4,7 @@ coverage==7.14.1
 # declares `frontend` in its manifest, and without this every test that sets
 # up an entry fails on `No module named 'hass_frontend'`. Pinned to what
 # `homeassistant` below asks for.
-home-assistant-frontend==20260624.6
+home-assistant-frontend==20261125.5
 homeassistant==2026.7.4
 mypy==2.3.0
 pillow==12.2.0
