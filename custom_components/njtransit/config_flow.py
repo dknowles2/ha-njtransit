@@ -22,9 +22,8 @@ created from inside this flow before it goes on to ask for stations.
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
-import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntryState,
@@ -94,6 +93,14 @@ from .const import (
 )
 from .coordinator import AccountRuntime, EntryRuntime, NJTransitConfigEntry
 from .raildata_store import RailDataStorage
+
+# Home Assistant 2026.10 types its flows against `probatio` and aliases
+# `voluptuous` to it at runtime. The versions before it, which `hacs.json` still
+# supports, do not ship `probatio` at all -- so only the type checker may see it.
+if TYPE_CHECKING:
+    import probatio as vol
+else:
+    import voluptuous as vol
 
 SOURCES = (SOURCE_WEBSITE, SOURCE_RAILDATA)
 

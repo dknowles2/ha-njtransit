@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 
 // The bundle is committed, because HACS copies files and never runs a build.
 // It therefore has to be reproducible: CI rebuilds it and fails on a diff, so
