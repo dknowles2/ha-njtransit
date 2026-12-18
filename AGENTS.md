@@ -318,7 +318,7 @@ that is enough.
 
 Cards are found by a signature in their content rather than by index, so
 reordering the dashboard cannot silently point a test at a different card. One
-test asserts the two views are identical apart from the commute prefix, because
+test asserts the two commutes are identical apart from the prefix, because
 nothing else makes a fix land in both -- and one asserts the dashboard's overdue
 threshold still matches `TRACK_OVERDUE_LEAD`, because nothing else links those
 two numbers and the constant has moved once already.

@@ -29,9 +29,23 @@
 # outbound automation and `/nj-trains/evening` on the return one. The view
 # paths are what those URLs refer to, so renaming a view breaks the link.
 #
+# WHICH COMMUTE YOU SEE. The first tab, Now, is what `/nj-trains` opens, and it
+# shows the morning commute from 03:00 to 12:00 and the evening one for the
+# rest of the day -- past midnight, so the last train home is still there.
+# Home Assistant cannot pick a *tab* by the clock, but it can show and hide a
+# section by it, which comes to the same thing. To move the changeover, edit
+# the `condition: time` on both sections under Now so they still meet. The
+# clock is the one your Home Assistant profile's time zone setting names.
+#
+# The Morning and Evening tabs are always there for the other direction. They
+# are YAML aliases (`*morning_cards`) of the cards under Now, so there is one
+# copy of each here to adapt -- but Home Assistant expands them when you save,
+# after which the tabs are separate copies. Adapt before pasting.
+#
 # ADAPTING THIS: every card builds its entity ids from a `p` set on its first
-# line, so there is exactly one string to change per card, and the two views
-# are identical apart from it. The prefix is the slugified commute name --
+# line, so there is exactly one string to change per card (and the same one in
+# its `visibility`, where it has one), and the two commutes are identical apart
+# from it. The prefix is the slugified commute name --
 # `short_hills_station_to_new_york_penn_station` here. Check yours in
 # Developer tools -> States by searching for `_next_departure`.
 #
@@ -66,13 +80,17 @@
 # uses: a station that posts nothing tells you nothing.
 
 views:
-- title: Morning
-  path: morning
+- title: Now
+  path: now
   type: sections
   max_columns: 1
   sections:
   - type: grid
-    cards:
+    visibility:
+    - condition: time
+      after: "03:00"
+      before: "12:00"
+    cards: &morning_cards
 
     - type: heading
       heading: Short Hills → New York Penn
@@ -480,13 +498,12 @@ views:
               color: #fff;
             }
 
-- title: Evening
-  path: evening
-  type: sections
-  max_columns: 1
-  sections:
   - type: grid
-    cards:
+    visibility:
+    - condition: time
+      after: "12:00"
+      before: "03:00"
+    cards: &evening_cards
 
     - type: heading
       heading: New York Penn → Short Hills
@@ -893,3 +910,20 @@ views:
               background: #c53929;
               color: #fff;
             }
+
+# The same cards, whatever the time. These paths are what the blueprint links to.
+- title: Morning
+  path: morning
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards: *morning_cards
+
+- title: Evening
+  path: evening
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards: *evening_cards
