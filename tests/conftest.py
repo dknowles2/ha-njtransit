@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from pytest_homeassistant_custom_component.test_util.aiohttp import (
+from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMocker,
     AiohttpClientMockResponse,
 )
@@ -20,12 +19,24 @@ from custom_components.njtransit.api.raildata import ENDPOINT as RAILDATA
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(
-    enable_custom_integrations: None,
-) -> Generator[None]:
-    """Let Home Assistant load this custom integration in tests."""
-    yield
+def pytest_configure(config: pytest.Config) -> None:
+    """Fail on any deprecation raised while collecting or running the tests.
+
+    Set here rather than with `-W` because `pytest_homeassistant` imports Home
+    Assistant before any conftest loads, and a command-line filter turns Home
+    Assistant's own import-time deprecations into a failure to start.
+    """
+    config.addinivalue_line("filterwarnings", "error::DeprecationWarning")
+
+
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """Give each test its own config directory.
+
+    The default is a `tests/testing_config` shared by every test, and the
+    blueprint tests copy files into theirs.
+    """
+    return hass_tmp_config_dir
 
 
 def load_fixture(name: str) -> Any:

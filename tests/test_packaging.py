@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -216,17 +217,19 @@ def test_workflows_have_permissions_and_sha_pinned_actions() -> None:
 
 
 def test_ci_workflow_invariants() -> None:
-    """release-drafter re-labels edited PRs and CI enforces deprecation errors."""
+    """release-drafter re-labels edited PRs."""
     drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
     assert "edited" in drafter["on"]["pull_request"]["types"]
 
-    build_test = yaml.safe_load((WORKFLOWS_DIR / "build-and-test.yml").read_text())
-    pytest_steps = [
-        step["run"]
-        for step in build_test["jobs"]["test"]["steps"]
-        if "pytest" in step.get("run", "")
-    ]
-    assert any("-W error::DeprecationWarning" in run for run in pytest_steps)
+
+def test_deprecations_fail_the_suite() -> None:
+    """A deprecation raised under test is an error, in CI and locally alike.
+
+    Asserted by raising one, because the filter lives in `conftest.py` and
+    losing it would otherwise look exactly like having no deprecations.
+    """
+    with pytest.raises(DeprecationWarning):
+        warnings.warn("canary", DeprecationWarning, stacklevel=1)
 
 
 def test_the_release_draft_is_numbered_by_calver() -> None:

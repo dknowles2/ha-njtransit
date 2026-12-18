@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import aiohttp
 import pytest
-from pytest_homeassistant_custom_component.test_util.aiohttp import (
+from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMocker,
 )
 
@@ -726,7 +726,7 @@ class TestSchedules:
         self, client_for: ClientFactory
     ) -> None:
         """Two concurrent calls hitting Invalid token must not renew twice."""
-        from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        from pytest_homeassistant.test_util.aiohttp import (
             AiohttpClientMockResponse,
         )
         from yarl import URL

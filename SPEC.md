@@ -1354,7 +1354,7 @@ likely sources of user-reported bugs.
 - **Layering test**: no `homeassistant` import under `api/` (§4.1).
 - **Snapshot tests**: `syrupy` for entity state, per current core convention. Request
   `HomeAssistantSnapshotExtension` explicitly rather than inheriting whichever `snapshot`
-  fixture wins — syrupy and pytest-homeassistant-custom-component both register one, and
+  fixture wins — syrupy and pytest-homeassistant both register one, and
   plugin load order is not stable across environments. Getting this wrong passes locally
   and fails in CI reporting every snapshot as missing.
 - **Coverage**: gated at 97%, currently 98%. Deliberately below the 100% `pyschlage` uses;
