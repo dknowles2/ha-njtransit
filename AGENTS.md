@@ -11,12 +11,38 @@ Transit rail departures and service alerts for a specific commute.
 
 ## The one thing to understand first
 
-There is no official NJ Transit API here. This talks to the private GraphQL
-endpoint behind njtransit.com: no auth, no documentation, no compatibility
-promise, introspection disabled, and a WAF in front. Everything known about it
-was reverse-engineered, and it can change without notice.
+There are two data sources, and a commute reads from one of them (SPEC §2.9).
 
-Two consequences shape the whole codebase:
+The default is the private GraphQL endpoint behind njtransit.com: no auth, no
+documentation, no compatibility promise, introspection disabled, and a WAF in
+front. Everything known about it was reverse-engineered, and it can change
+without notice.
+
+The other is NJ Transit's documented RailData API, which needs a developer
+account and rations its calls -- ten sign-ins a day, five schedule downloads a
+day. `api/raildata.py` keeps the token and every fetched station-day in
+storage so a restart spends nothing; if you touch it, keep it that way, and
+never log, print or assert on a credential. In return it carries the one
+thing the website cannot: the signaling system's view of which platform a
+train is standing on, decoded per station in `api/circuits.py`. Only New York
+Penn is decoded. **`Departure.signaled_track` is kept apart from
+`Departure.track` on purpose** -- the board is what the signal is scored
+against (`scripts/signal_accuracy.py`), and folding the signal into it would
+make that score measure itself.
+
+Everything above `api/` sees only the models. Both clients satisfy the
+`RailSource` protocol in `api/source.py`; do not make a coordinator or entity
+depend on which one it has.
+
+A RailData commute does not hold its own credentials. It references a
+separate *account* config entry (`account.py`) that authenticates once and
+owns the shared client and `CoordinatorStore` -- see SPEC §2.9 and §8.1
+before touching `config_flow.py`'s RailData steps, `__init__.py`'s
+account/commute setup split, or `async_migrate_entry`. Adding a commute on
+an account already set up must not spend a second sign-in, and a rejected
+credential must ask once, on the account, not once per commute using it.
+
+Two consequences of the website's nature shape the whole codebase:
 
 1. **Never widen a GraphQL field selection casually.** Asking for a field the
    server cannot populate nulls the *entire* response, not just that field.
@@ -44,6 +70,15 @@ operation — queries assigned to minified constants, which the regex cannot see
 it, so do not assume the named-operation list is complete.
 
 ## Fixtures are evidence, not scaffolding
+
+`tests/fixtures/raildata/` was recorded 2026-09-14 21:27 EDT against the
+production RailData API, every call within the same minute, so the New York
+board and the vehicle feed describe one instant: train 3889 posted on track 3
+and standing on circuit `AA-A190TK`, which decodes to 3. That pair is the
+regression guard for the decoder. `station_msg.json` is mostly assembled from
+the API documentation's own examples, because the live feed was empty at the
+time; the one real message it carried forty minutes later is appended.
+
 
 `tests/fixtures/` holds a coherent capture taken during a live Morris & Essex
 disruption on 2026-08-03 — every query issued within the same minute, so
@@ -188,12 +223,14 @@ merged pull requests start arriving unlabelled again, check for
 **Tags are bare CalVer: `2026.8.0`, no `v` prefix.** This matches ha-pitboss
 and pyschlage, and Home Assistant's own scheme.
 
-CalVer is not automatic. release-drafter increments the *previous* tag, so the
-first release of each month has to be tagged by hand -- `2026.9.0` when
-September comes -- after which patch releases resolve on their own
-(`2026.9.1`, `2026.9.2`). If a draft ever proposes something that is not
-year.month.patch, that is release-drafter counting from the wrong baseline,
-not a version to accept.
+The draft numbers itself. release-drafter on its own can only bump a position
+on the previous tag, so it proposed `2026.9.4` in November; instead the
+workflow runs `scripts/next_calver.py`, which gives this month's `.0` or the
+next patch, and passes that as the action's `version` input. A scheduled run
+on the 1st of each month re-numbers a draft that no merge has touched since
+the month turned. The month is New York's. If a draft ever proposes something
+that is not this year.month, check that run's log rather than retagging by
+hand -- the step fails loudly if it cannot read the latest release.
 
 The release workflow strips a leading `v` before stamping the manifest, so a
 `v`-prefixed tag would still produce a clean version. That is insurance
@@ -239,7 +276,7 @@ line-length reflow with everything else green.
 `./scripts/mutation_check.sh` breaks one real behaviour at a time and checks
 the suite notices. It is not part of CI and is not a routine step -- run it
 after changing behaviour in `event.py`, `coordinator.py`, `binary_sensor.py`,
-`track_history.py`, the Live Activity blueprint, or the card. Card mutations
+`api/circuits.py`, the Live Activity blueprint, or the card. Card mutations
 are judged by vitest rather than pytest, via `run_card`; running the wrong
 suite against a broken card passes and reads as a gap in the Python tests. Every gap it has found so
 far was a fully covered line sitting under a test that could not fail:
