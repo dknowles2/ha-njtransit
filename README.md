@@ -895,8 +895,9 @@ isn't obvious from the code — the API's traps in particular.
 ## Disclaimer
 
 Not affiliated with, endorsed by, or supported by NJ Transit. Train and
-schedule data belongs to NJ Transit; the artwork shipped with this integration
-is original and is not their logo or wordmark.
+schedule data belongs to NJ Transit. The NJ Transit logo is a trademark of NJ
+Transit, used here only to identify the service, and is not covered by this
+repository's license.
 
 [hacs]: https://github.com/hacs/integration
 [hacs-shield]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg

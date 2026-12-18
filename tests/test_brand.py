@@ -37,10 +37,9 @@ def test_icon_matches_the_brands_spec(name: str, size: int) -> None:
 
 @pytest.mark.parametrize("name", EXPECTED)
 def test_icon_has_transparency(name: str) -> None:
-    """Transparency is preferred, and the glyph relies on knocked-out shapes.
+    """The mark is a single colour, so its shape lives in the alpha channel.
 
-    The windshield and headlights are erased rather than painted, so losing
-    the alpha channel turns the icon into a featureless blob.
+    Losing transparency turns the icon into a featureless square.
     """
     with Image.open(BRAND_DIR / name) as image:
         assert image.mode == "RGBA"
@@ -56,8 +55,8 @@ def test_icon_is_trimmed(name: str) -> None:
         assert bbox is not None, f"{name} is blank"
 
         height = image.size[1]
-        # Square canvas, taller-than-wide glyph: the vertical extent is what
-        # the trim controls, so only that is asserted tightly.
+        # The mark is very nearly square, so a trimmed one fills the height
+        # as well as the width.
         used = (bbox[3] - bbox[1]) / height
         assert used > 0.9, f"{name} wastes {(1 - used):.0%} of its height"
 
@@ -69,16 +68,3 @@ def test_light_and_dark_differ() -> None:
         Image.open(BRAND_DIR / "dark_icon.png") as dark,
     ):
         assert light.tobytes() != dark.tobytes()
-
-
-def test_no_logo_is_shipped() -> None:
-    """Deliberate, and worth failing loudly if someone adds one.
-
-    NJ Transit's wordmark is their trademark and this integration is
-    unaffiliated. A logo.png is where the temptation to reproduce it lives;
-    Home Assistant falls back to the icon without one. If a genuinely
-    original logo is ever added, delete this test along with it.
-    """
-    assert not list(BRAND_DIR.glob("*logo*")), (
-        "a logo was added -- confirm it is original artwork, not NJ Transit's mark"
-    )
