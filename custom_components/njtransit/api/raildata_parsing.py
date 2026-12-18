@@ -114,7 +114,7 @@ def parse_timestamp(value: str | None) -> datetime | None:
     try:
         # DTZ007: deliberately naive. The feed carries no zone; everything
         # NJ Transit publishes is Eastern, and the zone is attached below.
-        naive = datetime.strptime(" ".join(value.split()), _TIMESTAMP_FORMAT)  # noqa: DTZ007
+        naive = datetime.strptime(" ".join(value.split()), _TIMESTAMP_FORMAT)
     except ValueError:
         return None
     return naive.replace(tzinfo=TZ)
