@@ -452,7 +452,7 @@ class TestTheTwoViewsStayInStep:
         without the check, a fix applied to one view and not the other is
         invisible until someone reads the wrong half of their commute.
         """
-        morning, evening = views()
+        _, morning, evening = views()
 
         def normalise(view: dict[str, Any], prefix: str, route: str, icon: str) -> str:
             # `allow_unicode`, or the arrow in each heading dumps as
@@ -475,4 +475,37 @@ class TestTheTwoViewsStayInStep:
 
     def test_each_view_keeps_the_path_the_blueprint_links_to(self) -> None:
         """Renaming a view breaks the Live Activity's tap-through silently."""
-        assert [view["path"] for view in views()] == ["morning", "evening"]
+        assert [view["path"] for view in views()][1:] == ["morning", "evening"]
+
+
+class TestNowFollowsTheClock:
+    """The first tab shows whichever commute the time of day calls for."""
+
+    def test_it_is_the_view_a_bare_dashboard_url_opens(self) -> None:
+        """Home Assistant opens the first view, so the order is the feature."""
+        assert views()[0]["path"] == "now"
+
+    def test_it_shows_the_same_cards_as_each_commute_tab(self) -> None:
+        now, morning, evening = views()
+
+        assert [section["cards"] for section in now["sections"]] == [
+            morning["sections"][0]["cards"],
+            evening["sections"][0]["cards"],
+        ]
+
+    def test_exactly_one_commute_shows_at_any_hour(self) -> None:
+        """A gap is a blank page and an overlap is two countdowns."""
+        windows = []
+        for section in views()[0]["sections"]:
+            (condition,) = section["visibility"]
+            assert condition["condition"] == "time"
+            windows.append((condition["after"], condition["before"]))
+        morning, evening = windows
+
+        assert morning == ("03:00", "12:00")
+        assert evening == morning[::-1]
+
+    def test_the_commute_tabs_are_never_hidden(self) -> None:
+        """A Live Activity tap must not land on an empty page."""
+        for view in views()[1:]:
+            assert "visibility" not in view["sections"][0]

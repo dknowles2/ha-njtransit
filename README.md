@@ -731,6 +731,38 @@ on a platform rather than to be comprehensive:
 - service notices, only when there are any, led by whether one names a train
   you might actually be on
 
+It opens on the right commute for the time of day. The first tab, **Now**, shows
+the morning commute from 03:00 to 12:00 and the evening one the rest of the
+time; **Morning** and **Evening** are still there as tabs for looking the other
+way, and for the Live Activity to link to. Home Assistant has no way to select
+a tab by the clock, so this is a [time condition][visibility] on each section
+of one view. The same works with the [departures card](#the-departures-card):
+
+```yaml
+# The first view of the dashboard.
+- title: Now
+  path: now
+  type: sections
+  max_columns: 1
+  sections:
+    - type: grid
+      visibility:
+        - condition: time
+          after: "03:00"
+          before: "12:00"
+      cards:
+        - type: custom:njtransit-departures
+          entity: sensor.short_hills_station_to_new_york_penn_station_next_departure
+    - type: grid
+      visibility:
+        - condition: time
+          after: "12:00"
+          before: "03:00"
+      cards:
+        - type: custom:njtransit-departures
+          entity: sensor.new_york_penn_station_to_short_hills_station_next_departure
+```
+
 Two things it does that a list of entities would not. It falls back to the next
 departure when your favourite is not on the board, so it is worth opening at
 any hour rather than being a wall of apology for the twenty hours a day you are
@@ -909,4 +941,5 @@ repository's license.
 [import-live]: https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdknowles2%2Fha-njtransit%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fnjtransit%2Ffavorite_live_activity.yaml
 [import-live-shield]: https://my.home-assistant.io/badges/blueprint_import.svg
 [live-activities]: https://companion.home-assistant.io/docs/notifications/live-activities/
+[visibility]: https://www.home-assistant.io/dashboards/sections/#show-or-hide-section-conditionally
 [card-mod]: https://github.com/thomasloven/lovelace-card-mod
