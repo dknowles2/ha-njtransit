@@ -168,13 +168,11 @@ this integration. They are generated, not hand-drawn:
 uv run python scripts/generate_brand.py
 ```
 
-The artwork is **original and must stay that way**. NJ Transit's logo and
-wordmark are their trademarks and this integration is unaffiliated, so
-shipping their mark would contradict the README's own disclaimer. There is
-deliberately no `logo.png` -- that is where the temptation to reproduce their
-wordmark lives, and Home Assistant falls back to the icon without one.
-`tests/test_brand.py` fails if a logo appears, which is the prompt to check
-the artwork's provenance rather than a rule against ever having one.
+The artwork is **NJ Transit's official mark**, by the maintainer's choice, to
+identify the service. `scripts/njtransit_mark.svg` is an unmodified copy of the
+one njtransit.com serves; do not redraw or restyle it. It is their trademark
+and this integration is unaffiliated, so keep the README's disclaimer saying
+both. There is no `logo.png`: Home Assistant falls back to the icon.
 
 ## Releases
 

@@ -4,13 +4,10 @@
 Home Assistant serves local brand images for custom integrations straight from
 that directory, so no pull request against home-assistant/brands is needed.
 
-The artwork is deliberately **original**. NJ Transit's own logo and wordmark
-are their trademarks, and this integration is unaffiliated -- shipping their
-mark would contradict the disclaimer in the README. This is a generic
-commuter-rail glyph that identifies what the integration talks to without
-imitating anyone's identity. For the same reason there is no logo.png: a logo
-is exactly where the temptation to set "NJ Transit" in their typeface lives,
-and Home Assistant falls back to the icon perfectly well without one.
+The artwork is NJ Transit's official "NJ" mark, rendered from
+`njtransit_mark.svg`, an unmodified copy of the one in njtransit.com's own page
+header (/figma-assets/header/logo-top.svg). It is their trademark, used here
+only to identify the service; the README carries the disclaimer.
 
 Run after changing anything here; the PNGs are committed:
 
@@ -19,10 +16,13 @@ Run after changing anything here; the PNGs are committed:
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
+from xml.etree import ElementTree
 
 from PIL import Image, ImageDraw
 
+MARK = Path(__file__).parent / "njtransit_mark.svg"
 BRAND_DIR = Path(__file__).parent.parent / "custom_components" / "njtransit" / "brand"
 
 # Everything is drawn at 4x and downsampled, which is cheaper than antialiasing
@@ -30,47 +30,70 @@ BRAND_DIR = Path(__file__).parent.parent / "custom_components" / "njtransit" / "
 CANVAS = 2048
 SIZES = (512, 256)
 
-# Deliberately not NJ Transit's palette. A muted slate blue reads as rail
-# without evoking their orange.
-LIGHT_THEME_GLYPH = (27, 58, 92, 255)
-DARK_THEME_GLYPH = (226, 236, 245, 255)
+# NJ Transit's own two treatments: navy, sampled from njtransit.com's favicon,
+# and reversed to white for dark backgrounds.
+LIGHT_THEME_MARK = (26, 43, 87, 255)
+DARK_THEME_MARK = (255, 255, 255, 255)
 ERASE = (0, 0, 0, 0)
 
+# Straight segments per Bezier curve. Plenty at 4x before downsampling.
+CURVE_STEPS = 64
 
-def draw_railcar(color: tuple[int, int, int, int]) -> Image.Image:
-    """Return a front-facing railcar glyph on a transparent field.
+Point = tuple[float, float]
 
-    A railcar front rather than converging rails: at the 24px Home Assistant
-    actually renders these at, rails turn into an unreadable ladder, while a
-    silhouette with a windshield and two lights still reads as a train.
+
+def flatten_path(data: str) -> list[Point]:
+    """Turn one closed SVG path into polygon points.
+
+    Handles only what the mark uses -- absolute M, L, H, V, C and Z with a
+    single subpath -- and raises on anything else rather than misdrawing it.
     """
-    scale = CANVAS / 512
+    points: list[Point] = []
+    for command, arguments in re.findall(r"([A-DF-Za-df-z])([^A-DF-Za-df-z]*)", data):
+        values = [
+            float(number)
+            for number in re.findall(r"-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?", arguments)
+        ]
+        if command == "Z":
+            continue
+        if command == "M" and not points and len(values) == 2:
+            points.append((values[0], values[1]))
+        elif command == "L" and len(values) % 2 == 0:
+            points.extend(zip(values[::2], values[1::2], strict=True))
+        elif command == "H":
+            points.extend((x, points[-1][1]) for x in values)
+        elif command == "V":
+            points.extend((points[-1][0], y) for y in values)
+        elif command == "C" and len(values) % 6 == 0:
+            for i in range(0, len(values), 6):
+                x0, y0 = points[-1]
+                x1, y1, x2, y2, x3, y3 = values[i : i + 6]
+                for step in range(1, CURVE_STEPS + 1):
+                    t = step / CURVE_STEPS
+                    u = 1 - t
+                    a, b, c, d = u**3, 3 * u * u * t, 3 * u * t * t, t**3
+                    points.append(
+                        (
+                            a * x0 + b * x1 + c * x2 + d * x3,
+                            a * y0 + b * y1 + c * y2 + d * y3,
+                        )
+                    )
+        else:
+            raise ValueError(f"unsupported SVG path command: {command}{arguments}")
+    return points
+
+
+def draw_mark(color: tuple[int, int, int, int]) -> Image.Image:
+    """Return the NJ Transit mark in one colour on a transparent field."""
+    root = ElementTree.parse(MARK).getroot()
+    _, _, width, height = (float(value) for value in root.attrib["viewBox"].split())
+    scale = CANVAS / max(width, height)
+
     image = Image.new("RGBA", (CANVAS, CANVAS), ERASE)
     draw = ImageDraw.Draw(image)
-
-    def box(*points: float) -> tuple[float, ...]:
-        return tuple(point * scale for point in points)
-
-    # Body: rounded at the roof, square at the floor. Drawn as a rounded
-    # rectangle with the lower corners filled back in.
-    draw.rounded_rectangle(box(96, 40, 416, 448), radius=104 * scale, fill=color)
-    draw.rectangle(box(96, 300, 416, 448), fill=color)
-
-    # Windshield, knocked out rather than painted so the glyph stays a single
-    # colour and works on any background.
-    draw.rounded_rectangle(box(148, 104, 364, 244), radius=44 * scale, fill=ERASE)
-
-    # Headlights.
-    draw.ellipse(box(150, 300, 206, 356), fill=ERASE)
-    draw.ellipse(box(306, 300, 362, 356), fill=ERASE)
-
-    # Skirt cutaways, so the base reads as a vehicle rather than a slab.
-    draw.rectangle(box(96, 408, 168, 448), fill=ERASE)
-    draw.rectangle(box(344, 408, 416, 448), fill=ERASE)
-
-    # Rail beneath, trimmed to the glyph's width.
-    draw.rounded_rectangle(box(72, 464, 440, 496), radius=16 * scale, fill=color)
-
+    for path in root.iter("{http://www.w3.org/2000/svg}path"):
+        points = flatten_path(path.attrib["d"])
+        draw.polygon([(x * scale, y * scale) for x, y in points], fill=color)
     return image
 
 
@@ -111,8 +134,8 @@ def main() -> None:
     """Generate every brand image."""
     BRAND_DIR.mkdir(parents=True, exist_ok=True)
     print("Writing brand images:")
-    write(draw_railcar(LIGHT_THEME_GLYPH), "icon")
-    write(draw_railcar(DARK_THEME_GLYPH), "dark_icon")
+    write(draw_mark(LIGHT_THEME_MARK), "icon")
+    write(draw_mark(DARK_THEME_MARK), "dark_icon")
 
 
 if __name__ == "__main__":
