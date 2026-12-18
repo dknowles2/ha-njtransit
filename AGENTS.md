@@ -346,7 +346,7 @@ plugin repository. HACS installs one category per repository, so a plugin
 would be a second thing to install, a second thing to update, and a version
 that can silently disagree with the entity attributes it reads. That choice is
 why the manifest declares `frontend` and `http`, and why `requirements.txt`
-pins `home-assistant-frontend` — `pytest_homeassistant_custom_component`
+pins `home-assistant-frontend` — `pytest-homeassistant`
 leaves it out, and without it every test that sets up an entry fails on `No
 module named 'hass_frontend'`.
 
@@ -376,7 +376,9 @@ preferences.
 work in the future". The disruption blueprint carried that for weeks: its
 lateness debouncing would have quietly stopped matching on some future Python
 and gone back to announcing on every poll. Use `[0-9]`, which needs no escape.
-Running `uv run pytest -W error::DeprecationWarning` is what surfaces this.
+The suite turns deprecations into errors, which is what surfaces this. That is
+set in `tests/conftest.py`; passing `-W error::DeprecationWarning` instead stops
+pytest from starting, on deprecations Home Assistant raises as it is imported.
 
 `uv run pytest` alone is fine for quick iteration, but run the coverage
 variant before finishing — CI enforces the gate, and new code without tests

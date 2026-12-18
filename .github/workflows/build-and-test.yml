@@ -30,7 +30,7 @@ jobs:
           uv venv
           uv pip install -r requirements.txt
       - name: Test with pytest
-        run: uv run coverage run -m pytest -W error::DeprecationWarning
+        run: uv run coverage run -m pytest
       - name: Enforce the coverage gate
         run: uv run coverage report
   ruff:
