@@ -20,7 +20,7 @@ export default defineConfig({
         // Lit is bundled in. A card cannot rely on Home Assistant's own copy:
         // the frontend does not export it, and a bare `lit` specifier would
         // reach the browser unresolved.
-        inlineDynamicImports: true,
+        codeSplitting: false,
       },
     },
   },

@@ -1348,8 +1348,8 @@ likely sources of user-reported bugs.
 - **Calendar tests**: event boundaries from `offStopTime`, `uid` stability across a
   refresh, out-of-horizon ranges, and the cancelled-train summary prefix inside the board
   window.
-- **Client tests**: `aioresponses` covering each §5.2 error path, notably the non-GraphQL
-  WAF response.
+- **Client tests**: `AiohttpClientMocker`, from `pytest-homeassistant`, covering each §5.2
+  error path, notably the non-GraphQL WAF response.
 - **Config flow tests**: full coverage including `invalid_station` and duplicate abort.
 - **Layering test**: no `homeassistant` import under `api/` (§4.1).
 - **Snapshot tests**: `syrupy` for entity state, per current core convention. Request
