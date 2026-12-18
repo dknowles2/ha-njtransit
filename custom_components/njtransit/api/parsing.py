@@ -107,7 +107,7 @@ def resolve_time(value: str | None, reference: datetime) -> datetime | None:
         # DTZ007: deliberately naive. The payload carries no zone at all, so
         # there is nothing to parse one from -- only the hour and minute are
         # taken, and the zone comes from the reference below.
-        clock = datetime.strptime(" ".join(value.split()), _CLOCK_FORMAT)  # noqa: DTZ007
+        clock = datetime.strptime(" ".join(value.split()), _CLOCK_FORMAT)
     except ValueError:
         return None
 
