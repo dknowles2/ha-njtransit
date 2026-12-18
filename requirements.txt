@@ -1,3 +1,6 @@
+# Pillow and syrupy are used here but deliberately not listed: `homeassistant`
+# and `pytest-homeassistant` pin them exactly, so a second pin could only agree
+# or make the whole file uninstallable.
 coverage==7.18.0
 # Home Assistant's own dependency, but `pytest-homeassistant`
 # leaves it out to stay small. The integration serves a Lovelace card, so it
@@ -7,10 +10,8 @@ coverage==7.18.0
 home-assistant-frontend==20261125.5
 homeassistant==2026.12.2
 mypy==2.4.1
-pillow==13.0.0
 pip>=26.3
 pytest-homeassistant==2026.12.2
 pytest-timeout==2.4.0
 ruff==0.17.6
-syrupy==7.0.2
 types-PyYAML==6.0.12.20261206

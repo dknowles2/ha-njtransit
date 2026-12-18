@@ -4,6 +4,14 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # `pytest-homeassistant` requires the Home Assistant release of the same
+      # number exactly, so neither can be installed without the other.
+      home-assistant:
+        patterns:
+          - "homeassistant"
+          - "home-assistant-frontend"
+          - "pytest-homeassistant"
 
   - package-ecosystem: "npm"
     directory: "/frontend"
