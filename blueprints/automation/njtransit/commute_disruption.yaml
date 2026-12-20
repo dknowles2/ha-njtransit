@@ -95,10 +95,10 @@ variables:
        | default(trigger.entity_id, true)
        | replace(' Commute disrupted', '') }}
   previous: >-
-    {{ (trigger.from_state.attributes.reasons
+    {{ (trigger.from_state.attributes.get('reasons')
         if trigger.from_state is not none else []) or [] }}
   current: >-
-    {{ (trigger.to_state.attributes.reasons
+    {{ (trigger.to_state.attributes.get('reasons')
         if trigger.to_state is not none else []) or [] }}
   # Reasons carry the delay in their text -- "Train 6624 (8:52 AM) is 6
   # minutes late" -- and that number wobbles. A train sitting at 5, 6, 7

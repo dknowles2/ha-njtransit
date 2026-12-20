@@ -271,3 +271,24 @@ async def test_an_unset_window_does_not_block_everything(
     await hass.async_block_till_done()
 
     assert messages(alerts) == [CANCELLED]
+
+
+async def test_a_sensor_without_reasons_yet_is_read_as_empty(
+    hass: HomeAssistant, alerts: list[ServiceCall], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A state with no ``reasons`` attribute is an empty list, and quietly so.
+
+    The sensor has no attributes while it is unavailable -- at startup, or
+    when the integration reloads. Reading ``attributes.reasons`` off such a
+    state used to log a template variable warning on every one of those
+    transitions, though the result was already treated as empty.
+    """
+    await install(hass)
+    hass.states.async_set(SENSOR, "unavailable", {})
+    await hass.async_block_till_done()
+
+    set_reasons(hass, [CANCELLED])
+    await hass.async_block_till_done()
+
+    assert messages(alerts) == [CANCELLED]
+    assert "has no attribute 'reasons'" not in caplog.text
