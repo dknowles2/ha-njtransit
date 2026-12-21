@@ -254,6 +254,11 @@ run "circuits: a Penn circuit with no half-suffix stops decoding" \
   '_PENN_AJO = re.compile(r"AJO(\d+)[AB]?TK$")' \
   '_PENN_AJO = re.compile(r"AJO(\d+)[AB]TK$")'
 
+run "circuits: platform 1's route circuit stops decoding" \
+  custom_components/njtransit/api/circuits.py \
+  '_PENN_EXCEPTIONS = {"AA-145R": "1"}' \
+  '_PENN_EXCEPTIONS: dict[str, str] = {}'
+
 run "a circuit outside the platform range decodes to a platform" \
   custom_components/njtransit/api/circuits.py \
   "return str(platform) if platform in _PENN_PLATFORMS else None" \
