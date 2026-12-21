@@ -4,7 +4,7 @@ These do not test integration code. They assert that the fixtures still encode
 the real-world facts the design depends on, so that quietly regenerating one to
 make a test pass fails loudly here instead.
 
-See AGENTS.md, "Fixtures are evidence, not scaffolding".
+See AGENTS.md, "Fixtures are evidence".
 """
 
 from __future__ import annotations

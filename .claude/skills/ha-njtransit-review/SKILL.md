@@ -5,129 +5,139 @@ description: Reviews changes to the ha-njtransit Home Assistant integration. Use
 
 # Review ha-njtransit changes
 
-Adapted from Home Assistant Core's `ha-review` and `ha-integration-knowledge`
-skills (Apache-2.0). Modified for a HACS custom component: the quality-scale
-machinery and core file paths do not apply, and the repository-specific
-sections are new.
+This skill comes from the `ha-review` and `ha-integration-knowledge` skills of
+Home Assistant Core (Apache-2.0). We changed it for a HACS custom component.
+The quality-scale rules and the core file paths do not apply. The sections
+about this repository are new.
 
 ## Scope
 
-Review the branch's changes plus any uncommitted ones against the base:
+Review the changes on the branch and all uncommitted changes, compared with
+the base:
 
 ```sh
 git diff "$(git merge-base origin/main HEAD)"
 ```
 
-For a pull request, get context with `gh pr view` and `gh pr diff` first.
+For a pull request, first use `gh pr view` and `gh pr diff` to get context.
 
-**Review only — do not change the code being reviewed.** Report in the console
-by default; post to GitHub only when asked. Do not spawn subagents; this
-repository is small enough to review directly.
+**Only review. Do not change the code that you review.** Report in the console
+by default. Post to GitHub only when the user asks. Do not start subagents;
+this repository is small enough to review directly.
 
-Read [SPEC.md](../../../SPEC.md) before reviewing anything in `api/`. Several
+Before you review a change in `api/`, read [SPEC.md](../../../SPEC.md). Some
 decisions there look wrong until you know what was tried and measured.
 
-## 1. GraphQL field selections — check this first
+## 1. GraphQL field selections — check these first
 
-The endpoint has a schema/data mismatch that makes widening a selection
-actively dangerous: a field that is non-nullable in the schema but null in the
-data **nulls the entire response**, not just that field.
+The schema of the endpoint does not agree with its data. Because of this, it
+is dangerous to add fields to a selection. If a field cannot be null in the
+schema but is null in the data, **the whole response becomes null**, not only
+that field.
 
-Flag any change that:
+Report a change that:
 
-- adds a field to a query in `api/queries.py` without evidence the server
-  populates it — "the schema has it" is not evidence, `Station.latitude` has it
-  and returns null
-- builds a query string by interpolation rather than named operation +
-  `variables`. Inline arguments are rejected by the WAF with a non-GraphQL
-  `{"status":400,"message":"Malformed request"}`
-- introduces a shared or generic field selection reused across queries. The
-  same type returns different populated fields depending on which root field
-  reached it
+- adds a field to a query in `api/queries.py` with no evidence that the server
+  fills it. A field in the schema is not evidence: `Station.latitude` is in the
+  schema and returns null.
+- makes a query string by inserting values into it, and does not use a named
+  operation with `variables`. The firewall rejects arguments written in the
+  query with `{"status":400,"message":"Malformed request"}`, which is not a
+  GraphQL error.
+- adds a field selection that more than one query shares. The same type gives
+  different filled fields when you reach it from different root fields.
 
 ## 2. Fixtures are evidence
 
-`tests/fixtures/` is a coherent capture from a live disruption, every query
-within the same minute.
+`tests/fixtures/` holds responses recorded during a live disruption. All
+queries were made in the same minute.
 
-**Flag any diff that modifies a fixture.** The legitimate reasons are narrow:
-a genuine upstream API change, which deserves its own PR with a fresh coherent
-capture and a SPEC.md note. Regenerating a fixture so a test passes is
-inverting the test.
+**Report all changes to a fixture.** There is only one correct reason for
+one: a real change in the NJ Transit API. That change needs its own pull
+request, a new recording of all queries in the same minute, and a note in
+SPEC.md. If someone records a fixture again so that a test passes, the test
+no longer tests anything.
 
-Specifically check that these still hold:
+Check that these are still true:
 
-- the disruption binary sensor fires on train `6320` — cancelled on the board,
-  absent from the alert feed. This is the integration's reason to exist.
-- the Short Hills → NY Penn paging test still asserts **51 trains, not 4**.
-  That number guards a bug the spec itself had: the planner returns exactly 3
-  trips per call, so a single query silently yields a near-empty train set.
+- The disruption binary sensor turns on for train `6320`. The board shows it as
+  cancelled, and the alert feed does not mention it. This is the main reason
+  the integration exists.
+- The paging test for Short Hills → NY Penn still asserts **51 trains, not
+  4**. This number prevents a bug that was once in the spec: the planner gives
+  exactly 3 trips for each call, so one query gives almost no trains and shows
+  no error.
 
 ## 3. Layering
 
-`custom_components/njtransit/api/` must not import `homeassistant`. There is a
-test enforcing this. If a change makes that test fail, the fix is to move the
-HA-facing logic out of `api/`, never to add an exemption.
+`custom_components/njtransit/api/` must not import `homeassistant`. A test
+checks this. If a change makes that test fail, move the Home Assistant code
+out of `api/`. Never add an exception to the test.
 
-Watch for subtler violations the test cannot catch: `api/` reaching for HA's
-shared aiohttp session instead of the injected one, raising
-`HomeAssistantError` or `UpdateFailed` instead of the module's own exceptions,
-or importing HA constants "just for the string value".
+Look for problems that the test cannot find:
+
+- `api/` uses the shared aiohttp session of Home Assistant, and not the session
+  that the caller gives it.
+- `api/` raises `HomeAssistantError` or `UpdateFailed`, and not its own
+  exceptions.
+- `api/` imports a Home Assistant constant only to use its string value.
 
 ## 4. Parsing robustness
 
-This API's vocabularies are undocumented and assumed incomplete. Flag parsing
-code that:
+The values that this API sends are not documented, and we assume that the
+lists are not complete. Report parsing code that:
 
-- raises on an unrecognized status, colour, or line code instead of degrading
-  to `UNKNOWN` while preserving the raw value
-- compares status strings case-sensitively — `Cancelled` and `CANCELLED` both
-  appear in a single response
-- treats `trainID` as numeric. Trenton's board carries Amtrak `A79`
-- does naive date arithmetic on the bare wall-clock times. There is no date and
-  no zone in the payload; everything is `America/New_York` with explicit
-  midnight rollover, and DST needs `fold` handling
-- conflates "no realtime data yet" with "zero delay". An empty `status` means
-  the former and must stay `None`
+- raises an error for a status, color or line code that it does not know. It
+  must use `UNKNOWN` and keep the original value.
+- compares status strings with case. `Cancelled` and `CANCELLED` both occur in
+  one response.
+- uses `trainID` as a number. Trenton's board includes Amtrak `A79`.
+- does simple date calculations on the clock times. The data has no date and
+  no time zone. All times are `America/New_York`, the code must handle trips
+  that go past midnight, and daylight saving time needs `fold`.
+- treats "no live data yet" as "zero delay". An empty `status` means "no live
+  data yet", and the value must stay `None`.
 
 ## 5. Station names
 
-Three vocabularies exist for the same station, and the planner's tolerance
-varies per station — `Hoboken` works where `Short Hills` does not. Flag any
-code that assumes one name works across queries, or that infers a naming rule
-from a single station that happened to work.
+The same station has three different names in different parts of the API. The
+planner accepts different names for different stations: `Hoboken` works, but
+`Short Hills` does not. Report code that expects one name to work in all
+queries, or that makes a naming rule from one station that worked.
 
-Remember that a wrong name and a genuine no-service result are the same generic
-error, so a change that swallows it will be silent in exactly the case users
+A wrong name and a real "no service" result give the same general error. If a
+change hides that error, users get no message in exactly the case that they
 report.
 
 ## 6. Home Assistant conventions
 
-- Entity `unique_id` present and stable; commute entries key on the
-  origin/destination **pair**, not the origin alone
-- Coordinators shared via `hass.data` are refcounted — check both directions:
-  unloading one of two commutes sharing an origin must not tear down the shared
-  board coordinator, and unloading the last one must
-- `unknown` vs `unavailable` used correctly. No matching departures overnight
-  is `unknown` — the integration is working fine
-- Blocking I/O off the event loop; no `time.sleep`, no sync `requests`
-- New user-visible strings present in both `strings.json` and
-  `translations/en.json`
+- Each entity has a `unique_id` that does not change. Commute entries use the
+  origin/destination **pair** as their key, not only the origin.
+- Coordinators in `hass.data` are shared, and the code counts their users.
+  Check both directions. If two commutes share an origin and you unload one,
+  the shared board coordinator must stay. When you unload the last one, the
+  coordinator must stop.
+- `unknown` and `unavailable` are used correctly. If no departures match at
+  night, the state is `unknown`, because the integration works correctly.
+- Blocking I/O does not run on the event loop. No `time.sleep`, and no
+  synchronous `requests`.
+- New strings that users see are in `strings.json` and in
+  `translations/en.json`.
 
-## 7. Verification traps
+## 7. Things that can give false results
 
-- Run `mypy .`, not `mypy custom_components/njtransit` — errors in `tests/` are
-  otherwise easy to miss, and CI checks the whole tree.
-- A test suite that passes locally but hits the network is not passing. Check
-  that new tests use recorded fixtures rather than live calls; a live-calling
-  test will fail in CI or, worse, pass flakily depending on NJ Transit's
-  current service state.
-- If the claim is "verified against the live API", check whether the diff
-  actually shows that, and be specific in the review about which parts were
-  exercised against fixtures versus the real endpoint.
+- Run `mypy .`, not `mypy custom_components/njtransit`. Otherwise it is easy to
+  miss errors in `tests/`, and CI checks the whole tree.
+- If a test suite passes on your computer but uses the network, it does not
+  pass. Check that new tests use recorded fixtures and not live calls. A live
+  test fails in CI, or it passes only sometimes, because it depends on the
+  current NJ Transit service.
+- If a change says "verified against the live API", check that the diff shows
+  this. In the review, say exactly which parts were tested with fixtures and
+  which parts were tested with the real endpoint.
 
 ## Posting a review
 
-When asked to post, use `gh pr review`. Lead with what is correct, then
-findings ordered by severity. Distinguish blocking issues from suggestions.
-Quote the specific line for each finding.
+When the user asks you to post, use `gh pr review`. First say what is correct.
+Then give the findings, most serious first. Show which findings block the
+change and which are suggestions. Quote the line for each finding.

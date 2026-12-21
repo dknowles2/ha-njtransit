@@ -1,27 +1,27 @@
 # Contribution guidelines
 
-Contributing to this project should be as easy and transparent as possible,
-whether it's:
+We want it to be easy to contribute to this project, and we want you to know
+what happens to your contribution. You can:
 
-- Reporting a bug
-- Discussing the current state of the code
-- Submitting a fix
-- Proposing new features
+- Report a bug
+- Discuss the code
+- Send a fix
+- Suggest a new feature
 
-## GitHub is used for everything
+## We use GitHub for everything
 
-GitHub hosts the code, tracks issues and feature requests, and is where pull
-requests are accepted. Pull requests are the best way to propose changes.
+The code, the issues and the feature requests are on GitHub. Send changes as
+pull requests.
 
-1. Fork the repo and create your branch from `main`.
-2. Read [SPEC.md](SPEC.md) if your change touches the API layer. It explains
-   why several non-obvious decisions were made, and re-deriving them is
-   expensive.
-3. If you've changed behaviour, update the documentation — including SPEC.md
-   when the change contradicts it.
-4. Add tests. See "Fixtures" below before touching `tests/fixtures/`.
-5. Make sure the checks below pass.
-6. Issue that pull request!
+1. Fork the repository and make your branch from `main`.
+2. If your change touches the API layer, read [SPEC.md](SPEC.md) first. It
+   tells you why some decisions were made. Many of them are not obvious, and
+   it takes a long time to find the reasons again.
+3. If you change how the integration behaves, update the documentation. If the
+   change does not agree with SPEC.md, update SPEC.md too.
+4. Add tests. Before you change `tests/fixtures/`, read "Fixtures" below.
+5. Make sure that the checks below pass.
+6. Open the pull request.
 
 ## Development setup
 
@@ -30,7 +30,7 @@ uv venv
 uv pip install -r requirements.txt
 ```
 
-Run the same checks CI runs:
+Run the same checks that CI runs:
 
 ```sh
 uv run pytest
@@ -41,39 +41,40 @@ uv run mypy .
 
 ## Fixtures
 
-`tests/fixtures/` contains a coherent capture of every query, recorded within
-the same minute during a live Morris & Essex disruption. It encodes a specific
-real-world disagreement between the two NJ Transit feeds, which is the reason
-this integration exists.
+`tests/fixtures/` holds the responses to all queries, recorded in the same
+minute during a live disruption on the Morris & Essex lines. The recording
+shows a real case where the two NJ Transit feeds did not agree. That
+difference is the reason this integration exists.
 
-**Do not regenerate fixtures to make a failing test pass.** If a test fails
-against them, either the code is wrong or the API changed — and if the API
-changed, that deserves its own PR with a fresh coherent capture and a note in
-SPEC.md, not a quiet overwrite.
+**Do not record the fixtures again to make a failing test pass.** If a test
+fails with them, the code is wrong or the API changed. If the API changed,
+make a separate pull request. Record all queries again in the same minute, and
+add a note to SPEC.md. Do not replace the fixtures without telling anyone.
 
 ## Reporting bugs
 
-Report a bug by [opening a new issue](../../issues/new/choose).
+To report a bug, [open a new issue](../../issues/new/choose).
 
-Great bug reports tend to have:
+A good bug report has:
 
-- A quick summary and background
-- Steps to reproduce, being specific
+- A short summary and background
+- Exact steps to make the problem happen again
 - What you expected to happen
-- What actually happened
-- Notes — anything you tried that didn't work, or a theory about the cause
+- What happened
+- Notes: what you tried that did not work, or what you think the cause is
 
-Because this integration talks to an undocumented endpoint that can change
-without notice, **diagnostics output is especially useful** — download it from
-the integration's device page and attach it. It includes the raw payloads and
-requires no redaction: the API carries no credentials and no personal data.
+This integration uses an endpoint that is not documented and can change at
+any time. So **the diagnostics are very useful.** Download them from the
+integration's device page and attach them. They include the full responses.
+You do not need to remove anything: the API sends no credentials and no
+personal data.
 
 ## Coding style
 
-Style and import sorting are enforced by `ruff format` and `ruff check`. Don't
-hand-format — run the tools.
+`ruff format` and `ruff check` set the style and the import order. Do not
+format by hand. Run the tools.
 
 ## License
 
-This project is licensed under the [Apache License 2.0](LICENSE). By
-contributing, you agree that your contributions will be licensed under it.
+This project uses the [Apache License 2.0](LICENSE). When you contribute, you
+agree that your contributions use this license too.
