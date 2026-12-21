@@ -1,45 +1,45 @@
 #!/usr/bin/env python3
-"""Score the signalled platform against the departure board that followed it.
+"""Compare the signal platform with the departure board that came after it.
 
-`collect_raildata.py` records two things a minute apart: what the signalling
-system says a train is standing on, and what the public board says. The claim
-this integration ships -- that the first is right, and arrives twenty minutes
-before the second -- is a claim about those two columns, and until now it was
-measured by hand each time somebody asked. This module is that measurement,
-written down once so it is the same number every week.
+`collect_raildata.py` records two things, one minute apart: the track where
+the signal system shows a train, and what the public board shows. This
+integration says that the first is correct, and comes twenty minutes before
+the second. That is a statement about those two columns. Before this script,
+somebody measured it by hand each time someone asked. This module does that
+measurement in one fixed way, so it gives the same number each week.
 
-**Scored against the board's last posting, not its first.** This is the one
-judgement call in here and it changed the answer. The board sometimes posts a
-track and corrects it within the minute -- ten runs in the first six weeks of
-collection, and on two of them the signal had already named the corrected
-track. Scoring against the first posting marked those as misses: the signal
-was penalised for being right before the board had finished being wrong. The
-track a passenger walks to is the last one posted, so that is the answer, and
-`corrections` reports how often the two differed so the choice stays visible
-rather than buried.
+**The score uses the board's last track, not its first.** This is the only
+decision in this script that we had to make, and it changed the result.
+Sometimes the board shows a track and corrects it in the same minute. This
+occurred ten times in the first six weeks of data. Two of those times, the
+signal already showed the corrected track. When we scored against the first
+track, those were misses: the signal was correct before the board stopped
+being wrong, and it lost points. A passenger walks to the last track shown, so
+that is the correct answer. `corrections` reports how often the two were
+different, so that you can see this decision.
 
-What counts as a signal is deliberately narrow: the last platform sighting at
-or before the moment the board first posts. That is exactly what the
-integration would have been showing at that moment -- `RailDataClient` keeps
-the most recent platform sighting per train and run (SPEC 2.9) -- so the score
-describes the shipped behaviour and not a better rule invented afterwards.
-Sightings that arrive later are not scored, but they are not wasted either:
-`healed` counts the misses where the feed went on to show the right platform
-before departure, which the client would have picked up, because the number
-that matters to somebody standing in Penn is how long a wrong answer was on
-their phone rather than whether one was ever computed.
+Only a small set of data counts as a signal, on purpose: the last platform
+seen at or before the time when the board first shows a track. The
+integration would show exactly that at that time (`RailDataClient` keeps the
+latest platform for each train and run, SPEC §2.9). So the score describes
+what the integration does, not a better rule that we made later. Platforms
+seen later are not scored, but they are still used: `healed` counts the misses
+where the feed showed the correct platform before departure, which the client
+would have used. For a person at Penn, the important number is how long a
+wrong answer was on their phone, not if one was ever calculated.
 
-Coverage is the other half and the weaker half: a signal is only possible for
-a train whose set is sighted on a platform circuit at all, which is about two
-departures in three. A platform the feed never showed is reported as no
-answer, never as a guess.
+Coverage is the other half, and it is lower: a signal is possible only for a
+train whose cars are seen on a platform circuit, which is about two
+departures in three. If the feed never showed a platform, the report shows
+no answer, never a guess.
 
 Usage:
     python scripts/signal_accuracy.py --log ~/nypenn/raildata.jsonl
     python scripts/signal_accuracy.py --log ~/nypenn/raildata.jsonl --days 7
 
-Everything below is stdlib, plus the integration's own `api/circuits.py`,
-which is stdlib too. This is an analysis tool, not shipped code.
+It uses only the standard library and the integration's `api/circuits.py`,
+which also uses only the standard library. This is an analysis tool, and it
+is not part of the integration.
 """
 
 from __future__ import annotations
@@ -60,19 +60,21 @@ TZ = ZoneInfo("America/New_York")
 # The station whose departures the collector records.
 STATION = "NY"
 
-# The integration's own decoder, loaded by path rather than imported.
+# The integration's decoder, loaded from its path, not imported.
 #
-# This module used to carry a copy of the decode formula, and the copy drifted:
-# the shipped decoder learned in 2026.9.1 that one Penn circuit in eight
-# carries no `A`/`B` suffix, the copy did not, and for a month the research
-# numbers measured a decoder nobody was running. Reading the shipped file
-# makes the score a statement about what is on people's phones.
+# Before, this module had a copy of the decode formula, and the copy became
+# different. In 2026.9.1, the integration's decoder was changed because one
+# Penn circuit in eight has no `A`/`B` suffix. The copy was not changed. So for
+# a month, the research numbers measured a decoder that nobody used. Because
+# we read the integration's file, the score describes what is on people's
+# phones.
 #
-# By path because importing `custom_components.njtransit.api.circuits` runs the
-# integration's package `__init__`, which needs Home Assistant, and the
-# collector host runs this on a plain stdlib Python. `circuits.py` itself is
-# pure stdlib -- `test_signal_accuracy` checks that this load works without
-# Home Assistant importable, so a future import there fails here first.
+# We load it from its path because an import of
+# `custom_components.njtransit.api.circuits` runs the `__init__` of the
+# integration's package, which needs Home Assistant. The collector computer
+# runs this with a plain Python. `circuits.py` uses only the standard library.
+# `test_signal_accuracy` checks that this load works when Home Assistant cannot
+# be imported. So if someone adds an import there, that test fails first.
 _CIRCUITS = (
     Path(__file__).resolve().parent.parent
     / "custom_components"
@@ -83,7 +85,7 @@ _CIRCUITS = (
 
 
 def _load_decoder() -> Callable[[str, str | None], str | None]:
-    """Return the shipped `decode_platform`, without importing the integration."""
+    """Return the integration's `decode_platform`. Do not import the integration."""
     spec = importlib.util.spec_from_file_location("_njt_circuits", _CIRCUITS)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load the circuit decoder from {_CIRCUITS}")
@@ -97,37 +99,36 @@ _decode_platform = _load_decoder()
 
 
 def decode(circuit: str | None) -> str | None:
-    """Return the Penn platform a track circuit stands for, or None."""
+    """Return the Penn platform of a track circuit, or None."""
     return _decode_platform(STATION, circuit)
 
 
-# The feed's own format for a scheduled departure, e.g. `14-Sep-2026 09:27:00
-# PM`.
+# The feed's format for a scheduled departure, for example
+# `14-Sep-2026 09:27:00 PM`.
 SCHED_FORMAT = "%d-%b-%Y %I:%M:%S %p"
 
-# `sched_dep` is the vehicle feed's `SCHED_DEP_TIME`, and it is *not* a
-# constant per run: it is the scheduled time of whatever stop the train is
-# working towards, so it advances all the way to the end of the line. In one
-# recent window 6,233 of 6,458 train-days carried more than one value.
+# `sched_dep` is the vehicle feed's `SCHED_DEP_TIME`. It does *not* stay the
+# same for a run. It is the scheduled time of the next stop of the train, so
+# it changes until the end of the line. In one recent period, 6,233 of 6,458
+# train-days had more than one value.
 #
-# A run is therefore keyed by train number and a gap in the record stream, not
-# by that field. Keying on it looked like it worked -- only a fragment holding
-# a board posting becomes a scored run, and that is usually one of them -- but
-# it quietly split a run's later sightings into fragments of their own, which
-# undercounted `healed`. The value is still read, once, off the record that
-# carried the board's first posting: the train is standing at the terminal at
-# that moment, so the stop it is working towards is this departure.
+# So the key of a run is the train number and a gap in the records, not that
+# field. A key on that field seemed to work, because only a part that has a
+# board track becomes a scored run, and that is usually one of them. But it
+# put the later platform data of a run into separate parts with no error, so
+# `healed` was too low. The script still reads the value one time, from the
+# record that has the board's first track. At that time the train is at the
+# terminal, so its next stop is this departure.
 RUN_GAP = timedelta(hours=3)
 
-# Only departures are scored. The collector records both directions -- an
-# eastbound train's last circuit is how an arrival is spotted -- but the board
-# this is measured against is a departure board, and an arrival has no posting
-# to be right or wrong about.
+# Only departures are scored. The collector records both directions (the last
+# circuit of an eastbound train shows an arrival). But the board that we
+# compare with is a departure board, and it shows no track for an arrival.
 DEPARTING = "Westbound"
 
 
 class Run(NamedTuple):
-    """One departure, the signal that preceded it, and what the board said."""
+    """One departure, the signal before it, and what the board showed."""
 
     day: date
     train_id: str
@@ -135,54 +136,54 @@ class Run(NamedTuple):
     line: str | None
 
     board_first: str
-    """The first track the board posted. Never empty: a run with no posting is
-    not a `Run` at all, because there is nothing to score against."""
+    """The first track that the board showed. Never empty: a run with no track
+    is not a `Run`, because there is nothing to compare with."""
 
     board_first_at: datetime
     board_final: str
-    """The last track the board posted, which is the one that was walked to."""
+    """The last track that the board showed. Passengers went to this track."""
 
     signal: str | None
-    """Platform the signalling system had this train on when the board spoke,
-    or None when it had never shown it on one."""
+    """The platform where the signal system showed this train when the board
+    showed a track, or None if it never showed the train on a platform."""
 
     signal_first_at: datetime | None
-    """When the platform was *first* visible, which is what the lead measures.
-    A set is often sighted, dropped from the feed and sighted again; the head
-    start is from the first sighting, since that is when the answer existed."""
+    """When the platform was *first* seen. The lead time starts here. The cars
+    of a train are often seen, removed from the feed, and seen again. The lead
+    starts at the first time, because the answer existed from then."""
 
     healed: bool
     """A wrong signal that the feed corrected before departure.
 
-    False for every run whose signal was right, so this is only ever read
-    alongside a miss.
+    False for all runs whose signal was correct, so this is only read with a
+    miss.
     """
 
     @property
     def covered(self) -> bool:
-        """Whether the signal spoke before the board did."""
+        """True if the signal showed a platform before the board showed a track."""
         return self.signal is not None
 
     @property
     def agreed(self) -> bool:
-        """Whether the signal named the track the train actually left from."""
+        """True if the signal showed the track that the train left from."""
         return self.signal is not None and self.signal == self.board_final
 
     @property
     def corrected(self) -> bool:
-        """Whether the board changed its own answer after first posting it."""
+        """True if the board changed the track after it first showed one."""
         return self.board_first != self.board_final
 
     @property
     def lead_minutes(self) -> float | None:
-        """Minutes between the first platform sighting and the timetable."""
+        """Minutes from when the platform was first seen to the timetable time."""
         if self.signal_first_at is None:
             return None
         return (self.scheduled - self.signal_first_at).total_seconds() / 60
 
     @property
     def head_start_minutes(self) -> float | None:
-        """Minutes the signal beat the board's first posting by."""
+        """Minutes that the signal came before the board's first track."""
         if self.signal_first_at is None:
             return None
         return (self.board_first_at - self.signal_first_at).total_seconds() / 60
@@ -192,13 +193,13 @@ class Summary(NamedTuple):
     """How the signal did over a set of runs."""
 
     posted: int
-    """Departures the board posted a track for, scored or not."""
+    """Departures for which the board showed a track, scored or not."""
 
     covered: int
     agreed: int
     healed: int
     corrections: int
-    """Runs where the board's first posting was not its last."""
+    """Runs where the board's first track was not its last track."""
 
     lead: list[float]
     head_start: list[float]
@@ -206,17 +207,17 @@ class Summary(NamedTuple):
 
     @property
     def accuracy(self) -> float | None:
-        """Share of answered departures the signal got right."""
+        """Percentage of answered departures where the signal was correct."""
         return self.agreed / self.covered if self.covered else None
 
     @property
     def coverage(self) -> float | None:
-        """Share of posted departures the signal answered at all."""
+        """Percentage of departures with a board track that had a signal."""
         return self.covered / self.posted if self.posted else None
 
 
 def _parse_scheduled(text: str | None) -> datetime | None:
-    """Return a timezone-aware scheduled departure, or None if unparseable."""
+    """Return the scheduled departure with a time zone, or None if not valid."""
     if not text:
         return None
     try:
@@ -228,15 +229,14 @@ def _parse_scheduled(text: str | None) -> datetime | None:
 def load(*paths: Path, since: date | None = None) -> list[Run]:
     """Replay collector logs into one `Run` per scored departure.
 
-    Streamed a line at a time and filtered by `since` before anything is kept.
-    The change log passes 300MB after a month and the whole of it is never the
-    question being asked, so holding only the window asked for is the
-    difference between a report that runs on the collector host and one that
-    gets killed there.
+    This reads one line at a time and filters by `since` before it keeps
+    anything. The change log is more than 300MB after a month, and you never
+    need all of it. If the script keeps only the period that you ask for, the
+    report runs on the collector computer. If not, the system stops it there.
 
-    Runs the board never posted a track for are dropped. They are the majority
-    of what the collector sees -- every poll of a departure an hour out -- and
-    there is nothing in them to be right or wrong about.
+    Runs for which the board never showed a track are removed. They are most
+    of the collector's data (each poll of a departure an hour later), and
+    there is nothing in them to score.
     """
     by_train: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for path in paths:
@@ -247,10 +247,10 @@ def load(*paths: Path, since: date | None = None) -> list[Run]:
                 try:
                     record = json.loads(line)
                 except ValueError:
-                    # A half-written last line, which happens when the log is
-                    # read while the collector is appending to it. Skipping it
-                    # costs one record; refusing the whole file costs the
-                    # report.
+                    # A last line that is not complete. This occurs when the
+                    # script reads the log while the collector writes to it.
+                    # If we skip it, we lose one record. If we reject the
+                    # whole file, we lose the report.
                     continue
                 if record.get("type") != "change":
                     continue
@@ -277,11 +277,12 @@ def load(*paths: Path, since: date | None = None) -> list[Run]:
 def _split_runs(records: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """Split one train's records, in time order, into separate journeys.
 
-    A train number runs once a service day, so a gap of hours is the next
-    day's working rather than a pause in this one. The split is on the gap and
-    not on the calendar date because a departure at 23:50 is recorded either
-    side of midnight, and a date key would cut that run in half -- the same
-    trap `analyze_tracks.join_outcomes` searches adjacent days to avoid.
+    A train number runs one time each service day, so a gap of hours is the
+    next day's train, not a stop in this one. The split uses the gap and not
+    the date, because a departure at 23:50 is recorded before and after
+    midnight, and a date key would cut that run into two parts.
+    `analyze_tracks.join_outcomes` searches the days next to each day for the
+    same reason.
     """
     groups: list[list[dict[str, Any]]] = []
     for record in records:
@@ -294,7 +295,7 @@ def _split_runs(records: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
 
 
 def _score_run(train_id: str, records: list[dict[str, Any]]) -> Run | None:
-    """Build one `Run`, or None when this departure cannot be scored."""
+    """Make one `Run`, or None when this departure cannot be scored."""
     postings = [
         r for r in records if r.get("board_track") and r.get("direction") == DEPARTING
     ]
@@ -302,9 +303,9 @@ def _score_run(train_id: str, records: list[dict[str, Any]]) -> Run | None:
         return None
 
     first, last = postings[0], postings[-1]
-    # Read off the record that carried the first posting, where the train is
-    # still standing at the terminal and the stop it is working towards is
-    # this departure. See RUN_GAP for why it is not read off every record.
+    # Read from the record that has the first track. At that time the train is
+    # still at the terminal, and its next stop is this departure. See RUN_GAP
+    # for why the script does not read it from each record.
     scheduled = _parse_scheduled(first.get("sched_dep"))
     if scheduled is None:
         return None
@@ -314,13 +315,13 @@ def _score_run(train_id: str, records: list[dict[str, Any]]) -> Run | None:
     posted_at = datetime.fromtimestamp(first["t"], TZ)
     left_board_at = datetime.fromtimestamp(last["t"], TZ)
 
-    # Platform sightings, split at the moment the board spoke. Everything at
-    # or before it is what the integration could have been showing; everything
-    # after it is only interesting for whether a miss would have healed.
+    # Platform data, split at the time when the board showed a track. The data
+    # at or before that time is what the integration could show. The data
+    # after it is used only to see if a miss was corrected ("healed").
     #
-    # Healing is bounded by the last posting rather than by the timetable: a
-    # wrong track is on the phone for exactly as long as the row is on the
-    # board, and a late train's row outlives its scheduled time.
+    # The last board track, not the timetable, is the end of the period for
+    # healing. A wrong track is on the phone for as long as the row is on the
+    # board, and the row of a late train stays after its scheduled time.
     before: list[tuple[datetime, str]] = []
     after: list[str] = []
     for record in records:
@@ -352,7 +353,7 @@ def _score_run(train_id: str, records: list[dict[str, Any]]) -> Run | None:
 
 
 def summarize(runs: list[Run]) -> Summary:
-    """Reduce runs to the numbers a report prints."""
+    """Calculate the numbers that a report prints from the runs."""
     covered = [run for run in runs if run.covered]
     return Summary(
         posted=len(runs),
@@ -371,7 +372,7 @@ def summarize(runs: list[Run]) -> Summary:
 
 
 def by_day(runs: list[Run]) -> dict[date, Summary]:
-    """Summarize each service day separately, oldest first."""
+    """Make a summary for each service day, oldest first."""
     grouped: dict[date, list[Run]] = defaultdict(list)
     for run in runs:
         grouped[run.day].append(run)
@@ -379,12 +380,12 @@ def by_day(runs: list[Run]) -> dict[date, Summary]:
 
 
 def _median(values: list[float]) -> str:
-    """Return a median to one decimal, or a dash when there is nothing."""
+    """Return a median with one decimal, or a dash when there is no data."""
     return f"{statistics.median(values):.1f}" if values else "-"
 
 
 def _pct(part: int, whole: int) -> str:
-    """Return a percentage, or a dash when there is nothing to divide."""
+    """Return a percentage, or a dash when the divisor is zero."""
     return f"{part / whole:.0%}" if whole else "-"
 
 
@@ -478,8 +479,8 @@ def main() -> int:
 
     since = None
     if args.days is not None:
-        # Penn's day, not the host's: the collector may run in any
-        # timezone and a service day is a local thing.
+        # The day at Penn, not on the computer. The collector can run in any
+        # time zone, and a service day uses local time.
         since = datetime.now(TZ).date() - timedelta(days=args.days)
     runs = load(*args.log, since=since)
     section, _ = report(runs)

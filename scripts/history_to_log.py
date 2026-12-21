@@ -1,40 +1,40 @@
 #!/usr/bin/env python3
-"""Rewrite the integration's track history in the nypenn.live change-log shape.
+"""Write the integration's track history in the nypenn.live change-log format.
 
-Two reasons to want the same data in a second shape.
+There are two reasons to have the same data in a second format.
 
-The first is durability. `njtransit.track_history` is a rolling window: the
-integration keeps about a month and drops the oldest day, so the August rows
-that started issue #35 are already gone from Home Assistant and survive only in
-whichever diagnostics snapshot last captured them. A change log is append-only
-and nobody's window slides over it.
+First, the data is kept. `njtransit.track_history` keeps only a window: the
+integration keeps about a month and removes the oldest day. So the August rows
+that started issue #35 are no longer in Home Assistant. They are only in the
+last diagnostics file that recorded them. A change log only gets new lines,
+and nothing removes old lines.
 
-The second is that the nypenn.live tools already read this shape, and a
-departure the official board posted is exactly what their feed calls
-`track_source: confirmed`. Written this way, our own history loads into
-`nypenn.py` beside theirs and gets the same replay, the same `truth`, the same
-step function -- rather than a third loader with its own subtly different
-rules.
+Second, the nypenn.live tools already read this format, and a departure that
+the official board showed is what their feed calls `track_source: confirmed`.
+In this format, our history loads into `nypenn.py` next to theirs, and uses
+the same replay, the same `truth` and the same step function. We do not need a
+third loader with rules that are a little different.
 
-**What this is honest about.** The store records *that* a track was posted and
-how long before departure, not the minute-by-minute board the collector sees.
-So each departure becomes one `change` at the moment its track went up, and one
-`poll` at that same instant to say the board was looked at then. There are no
-heartbeats in between, because none were recorded. That makes `truth` and the
-per-tier tables meaningful on this file and the lead-time table meaningless --
-at T-30 nothing was observed, and the reader will correctly say so. A record
-that never got a track is written at its departure time with `track` null,
-which is when we can be sure it was on the board.
+**What this file does not contain.** The store records *that* the board showed
+a track, and how long before departure. It does not record the board for each
+minute, as the collector does. So each departure becomes one `change` at the
+time when its track appeared, and one `poll` at the same time to say that the
+board was read then. There are no heartbeat lines between them, because none
+were recorded. So `truth` and the tables for each tier are correct for this
+file, but the lead-time table is not: nothing was seen at T-30, and the reader
+correctly says so. A record that never got a track is written at its departure
+time with `track` null. At that time, we know that it was on the board.
 
-Nothing is invented to fill the gaps. A reassignment is carried as an extra
-`first_track` field rather than as a second event with a made-up timestamp,
-and every field the store had is passed through, so the file is lossless and
-the extra keys are simply ignored by readers that do not know them.
+The script adds no made-up data. A track change is kept as an extra
+`first_track` field, not as a second event with a made-up time. All fields
+from the store are copied, so no data is lost. Readers that do not know the
+extra keys ignore them.
 
 Usage:
     python scripts/history_to_log.py njtransit.track_history --out history.jsonl
 
-Everything below is stdlib. This is an analysis tool, not shipped code.
+It uses only the standard library. This is an analysis tool, and it is not
+part of the integration.
 """
 
 from __future__ import annotations
@@ -56,9 +56,9 @@ KEY_SEPARATOR = "|"
 def departure_epoch(day: date, scheduled: str) -> int:
     """Return the scheduled departure as a Unix timestamp.
 
-    `scheduled` is a bare "HH:MM"; the day comes from the store key. Local time
-    at the station, which is what the board shows and what the collector's
-    `departure_time` means too.
+    `scheduled` is only "HH:MM". The day comes from the store key. It is the
+    local time at the station. The board shows this time, and the collector's
+    `departure_time` uses it too.
     """
     hour, _, minute = scheduled.partition(":")
     local = datetime.combine(day, time(int(hour), int(minute)), tzinfo=TZ)
@@ -66,7 +66,7 @@ def departure_epoch(day: date, scheduled: str) -> int:
 
 
 def records(store: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return change-log lines for every row in the store, oldest first."""
+    """Return change-log lines for all rows in the store, oldest first."""
     out: list[dict[str, Any]] = []
     days = store.get("data", store).get("days", {})
     for key, rows in days.items():
@@ -75,9 +75,9 @@ def records(store: dict[str, Any]) -> list[dict[str, Any]]:
         for row in rows:
             departs = departure_epoch(day, row["scheduled"])
             assigned = row.get("assigned_at")
-            # The one instant the store can vouch for. A track that was never
-            # posted has no such instant, and the departure minute is the last
-            # moment the row was certainly on the board.
+            # The only time that the store knows is correct. A track that was
+            # never shown has no such time. The departure minute is the last
+            # time when the row was surely on the board.
             seen_at = departs - assigned if assigned is not None else departs
             change = {
                 "type": "change",
@@ -90,15 +90,15 @@ def records(store: dict[str, Any]) -> list[dict[str, Any]]:
                 "last_seen_on_track": None,
                 "withheld": False,
                 "track": row.get("track"),
-                # Ours is the official board. That is precisely what their feed
-                # means by this value, so the two files agree on what a truth
-                # looks like without a translation layer.
+                # Our data comes from the official board. Their feed uses this
+                # value for that, so the two files agree on what is true, and
+                # nothing must convert between them.
                 "track_source": "confirmed" if row.get("track") else None,
                 "top3": None,
             }
-            # Everything the store knew that the log shape has no slot for.
-            # Readers that do not know these keys ignore them; a reader that
-            # wants them has not lost anything.
+            # All the data from the store that has no field in the log format.
+            # Readers that do not know these keys ignore them. A reader that
+            # needs them still has them.
             for extra in (
                 "assigned_at",
                 "first_track",

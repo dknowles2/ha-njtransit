@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Work out the version the next release should carry.
+"""Calculate the version of the next release.
 
 Tags are CalVer, `year.month.patch`, with no `v` (AGENTS.md, "Releases"). The
-first release of a month is `.0`; every one after it in the same month is the
-next patch. That rule is all this does, and it exists because release-drafter
-cannot do it: the action only knows how to bump a semver position on the
-previous tag, so on its own it proposed `2026.9.4` in November -- a September
-version, two months late. The release-drafter workflow passes this script's
-answer to the action's `version` input, which overrides whatever it resolved.
+first release of a month is `.0`. Each release after it in the same month is
+the next patch. This script does only that. It exists because release-drafter
+cannot do it: the action can only increase one semver number of the last tag.
+So alone, it gave `2026.9.4` in November: a September version, two months
+late. The release-drafter workflow gives this script's result to the action's
+`version` input, which replaces the version that the action calculated.
 
-The month is New York's. That is where the trains are and where the person
-cutting the release is, and a UTC month would roll over at 7 or 8pm local on
-the last day.
+The month is the month in New York. The trains are there, and so is the
+person who makes the release. A UTC month would change at 7 or 8 p.m. local
+time on the last day.
 
 Usage:
     python scripts/next_calver.py --latest 2026.9.3          # -> 2026.11.0 in November
     python scripts/next_calver.py --latest ""                # no release yet -> .0
 
-Everything below is stdlib. This is a release tool, not shipped code.
+It uses only the standard library. This is a release tool, and it is not
+part of the integration.
 """
 
 from __future__ import annotations
@@ -30,9 +31,9 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/New_York")
 
-# A leading `v` is tolerated because the release workflow tolerates one when
-# stamping the manifest. Anything else is not a version this repository has
-# ever used, and guessing past it would draft a release under a wrong number.
+# A `v` at the start is permitted, because the release workflow permits one
+# when it writes the manifest. This repository never used other formats. If
+# the script guessed, it could make a draft release with a wrong number.
 _CALVER = re.compile(r"v?(\d{4})\.(\d{1,2})\.(\d+)")
 
 
@@ -55,16 +56,16 @@ def next_version(latest: str | None, today: date) -> str:
     if (year, month) == (today.year, today.month):
         return f"{year}.{month}.{patch + 1}"
     if (year, month) > (today.year, today.month):
-        # A release dated after today: a clock or timezone disagreement, or a
-        # hand-tagged slip. Going back to this month's `.0` would put a lower
-        # version on a newer build, which HACS reads as a downgrade -- so stay
-        # on the newer month and keep counting.
+        # A release with a date after today: a clock or time zone difference,
+        # or a mistake in a tag made by hand. If we went back to this month's
+        # `.0`, a newer build would have a lower version, and HACS would think
+        # it is a downgrade. So keep the newer month and increase the patch.
         return f"{year}.{month}.{patch + 1}"
     return f"{today.year}.{today.month}.0"
 
 
 def main() -> int:
-    """Print the next version for the newest release passed in."""
+    """Print the next version after the latest release that is given."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--latest",

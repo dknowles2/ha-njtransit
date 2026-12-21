@@ -1,46 +1,50 @@
 #!/usr/bin/env python3
-"""Record where every NJ Transit train physically is, beside what Penn's board says.
+"""Record the position of each NJ Transit train, next to the Penn board.
 
-NJ Transit's authenticated RailData API reports, for each running train, its
-last identified *track circuit* -- the signalling system's occupancy detector.
-That is a physical fact about where the train is standing, and at New York
-Penn the circuits carry the prefix of A interlocking, which is the throat that
-feeds the platforms. If those circuit names decode to platform numbers, this is
-the thing every model in this repository has been missing: knowledge of the
-platform before DepartureVision posts it.
+NJ Transit's RailData API (which needs a sign-in) gives, for each running
+train, the last *track circuit* that found it. A track circuit is the part of
+the signal system that detects a train on a section of track. So this is a
+physical fact about where the train is. At New York Penn, the circuits have
+the prefix of A interlocking, which is the group of switches that leads to the
+platforms. If those circuit names decode to platform numbers, this gives what
+all the models in this repository do not have: the platform before
+DepartureVision shows it.
 
-Nobody knows the decode yet. This collects the evidence to learn it -- every
-train's circuit, minute by minute, next to the track the public board
-eventually posts for it -- so the mapping can fall out of counts rather than
-be guessed from one train whose circuit happened to contain an "11".
+At first, nobody knew how to decode them. This script collects the data to
+find out: the circuit of each train, each minute, next to the track that the
+public board shows later. So the mapping comes from counts, and not from a
+guess based on one train whose circuit had "11" in it.
 
 Two feeds, one log:
 
-* the RailData `getVehicleData` call, which lists *running* trains only. A
-  departure not yet activated is absent, and its set is on the feed under the
-  inbound service's number. That absence is itself the turn linkage: the set
-  arrives on a circuit as one train and leaves on it as another.
-* the public departure board for Penn, which is where the answer appears,
-  about nine minutes before departure.
+* the RailData `getVehicleData` call, which lists only *running* trains. A
+  departure that is not active yet is not in it, and its cars are in the feed
+  under the number of the inbound train. This tells which inbound train
+  becomes which departure: the cars arrive on a circuit as one train and
+  leave as another.
+* the public departure board for Penn, which shows the answer about nine
+  minutes before departure.
 
-Storage is a change log. A line is written for a train only when its circuit,
-next stop, or board state changes, plus one heartbeat per poll -- the same
-shape as `collect_nypenn.py`, for the same reasons, and readable by the same
-kind of replay.
+The file is a change log. The script writes a line for a train only when its
+circuit, next stop or board state changes, plus one heartbeat line for each
+poll. This is the same format as `collect_nypenn.py`, for the same reasons,
+and the same kind of replay can read it.
 
-**Credentials.** The API issues a token good for 24 hours in exchange for a
-username and password, and allows ten such exchanges a day. Both are read from
-a `key = value` file (`~/.njtransit` by default) that should be owner-only;
-neither is ever written to the log, the journal, or stdout. The token is cached
-beside the log with owner-only permissions and refreshed when it is older than
-23 hours, never more often.
+**Credentials.** The API gives a token that is valid for 24 hours, in exchange
+for a username and a password, and permits ten exchanges a day. The script
+reads both from a `key = value` file (`~/.njtransit` by default). Only the
+owner must be able to read that file. The script never writes them to the
+log, the journal or stdout. It stores the token next to the log, readable
+only by the owner, and gets a new one when it is older than 23 hours, never
+more often.
 
 Usage:
     python scripts/collect_raildata.py --out raildata.jsonl
 
-Runs until interrupted. Safe to restart against the same file.
+Runs until you stop it. You can start it again on the same file.
 
-Everything below is stdlib. This is a research tool, not shipped code.
+It uses only the standard library. This is a research tool, and it is not
+part of the integration.
 """
 
 from __future__ import annotations
@@ -66,15 +70,16 @@ INTERVAL = 60
 TIMEOUT = 20
 USER_AGENT = "ha-njtransit-research/1.0 (+https://github.com/dknowles2/ha-njtransit)"
 
-# 24 hours in production per the spec; refreshed a little early so a poll
-# never lands on an expired one. Ten exchanges a day are allowed; this uses
-# one, and the daily reset happens at midnight so a restart cannot drift past
-# the limit within a day.
+# The spec says 24 hours in production. The script gets a new token a little
+# early, so a poll never uses an expired one. Ten exchanges a day are
+# permitted. This uses one. The daily count resets at midnight, so a restart
+# cannot go past the limit in one day.
 TOKEN_LIFETIME = 23 * 3600
 
-# What a train has to change for it to be worth a line. Position ticks are
-# the point of the file, so the circuit is here; the board columns are here
-# because the posting of a track is exactly the event being paired with it.
+# The fields that must change before the script writes a line for a train.
+# The file exists to record position changes, so the circuit is here. The
+# board columns are here because the script pairs the circuit with the time
+# the board shows the track.
 WATCHED = ("circuit", "next_stop", "board_track", "board_status")
 
 BOARD_QUERY = (
@@ -84,7 +89,7 @@ BOARD_QUERY = (
 
 
 def read_credentials(path: Path) -> tuple[str, str]:
-    """Return (username, password) from a `key = value` file, never echoed."""
+    """Return (username, password) from a `key = value` file. Never print them."""
     values: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         key, sep, value = line.partition("=")
@@ -102,7 +107,7 @@ def _post(
     body: bytes | None = None,
     content_type: str | None = None,
 ) -> Any:
-    """POST and decode JSON, with the identifying User-Agent."""
+    """Send a POST and decode the JSON. Use the User-Agent that identifies us."""
     headers = {"User-Agent": USER_AGENT}
     if form is not None:
         body = urllib.parse.urlencode(form).encode()
@@ -115,7 +120,7 @@ def _post(
 
 
 def token_for(credentials: Path, cache: Path, clock: Any = time) -> str:
-    """Return a usable token, exchanging credentials only when the cache is stale."""
+    """Return a valid token. Sign in again only when the stored token is old."""
     if cache.is_file():
         try:
             saved = json.loads(cache.read_text(encoding="utf-8"))
@@ -123,9 +128,10 @@ def token_for(credentials: Path, cache: Path, clock: Any = time) -> str:
                 "token"
             ):
                 return str(saved["token"])
-        # Parenthesised on purpose and pinned: the formatter targets 3.14,
-        # which allows the bare form, and the box this runs on is 3.13,
-        # which does not. It failed to start over exactly this.
+        # The parentheses are necessary, and `fmt: skip` keeps them. The
+        # formatter uses Python 3.14, which permits the form with no
+        # parentheses. The computer that runs this has 3.13, which does not.
+        # The script did not start because of this.
         except (ValueError, KeyError):  # fmt: skip
             pass
     username, password = read_credentials(credentials)
@@ -146,7 +152,7 @@ def token_for(credentials: Path, cache: Path, clock: Any = time) -> str:
 
 
 def vehicles(token: str) -> list[dict[str, Any]]:
-    """Return every running train."""
+    """Return all running trains."""
     reply = _post(f"{RAILDATA}/getVehicleData", form={"token": token})
     if isinstance(reply, dict):
         if "errorMessage" in reply:
@@ -158,7 +164,7 @@ def vehicles(token: str) -> list[dict[str, Any]]:
 
 
 def board() -> dict[str, dict[str, Any]]:
-    """Return the public Penn board, keyed by train number."""
+    """Return the public Penn board, as a dict from train number to row."""
     reply = _post(
         BOARD,
         body=json.dumps({"query": BOARD_QUERY}).encode(),
@@ -171,7 +177,7 @@ def board() -> dict[str, dict[str, Any]]:
 def collect(
     out: Path, credentials: Path, interval: int, once: bool = False, clock: Any = time
 ) -> None:
-    """Poll until interrupted, appending every change to `out`."""
+    """Poll until stopped, and add each change to `out`."""
     cache = out.with_suffix(".token")
     seen: dict[str, dict[str, Any]] = {}
     running = True
@@ -202,8 +208,9 @@ def collect(
                 TimeoutError,
                 KeyError,
             ) as error:
-                # Never fatal, and never the credentials: the error text from
-                # urllib carries the URL, not the form body.
+                # This error never stops the script, and never shows the
+                # credentials: urllib's error text has the URL, not the form
+                # body.
                 write({"type": "error", "t": int(started), "error": str(error)[:200]})
                 print(f"poll failed: {str(error)[:200]}", file=sys.stderr)
             else:
@@ -237,9 +244,9 @@ def collect(
                             **current,
                         }
                     )
-                # Trains on the board but not yet running: their track posting
-                # is the answer half of a pair whose question half (the circuit)
-                # arrives later under the same number, or earlier under another.
+                # Trains on the board that are not running yet. Their track is
+                # one half of a pair. The other half (the circuit) comes later
+                # under the same number, or came earlier under a different one.
                 for train_id in on_board - {str(t.get("ID")) for t in trains}:
                     row = posted[train_id]
                     current = {
@@ -295,11 +302,11 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.interval < 10:
-        # The feed itself refreshes each train every 10-15 seconds (measured:
-        # median age of LAST_MODIFIED 8-14 s across six fetches), so ten is
-        # where more polling stops yielding more data. It is also 8,640 calls
-        # a day against a documented limit of 40,000. Faster than this is not
-        # a way to see more; it is only a way to be noticed.
+        # The feed updates each train every 10-15 seconds (we measured a
+        # median LAST_MODIFIED age of 8-14 s in six requests). So at ten
+        # seconds, more polls give no more data. It is also 8,640 calls a day,
+        # and the documented limit is 40,000. A faster poll gives no more
+        # data. It only makes NJ Transit more likely to see us.
         print("refusing to poll faster than every 10 seconds", file=sys.stderr)
         return 2
     if not args.credentials.is_file():
