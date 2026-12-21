@@ -5,8 +5,8 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      # `pytest-homeassistant` requires the Home Assistant release of the same
-      # number exactly, so neither can be installed without the other.
+      # `pytest-homeassistant` requires the Home Assistant release with exactly
+      # the same number, so you cannot install one without the other.
       home-assistant:
         patterns:
           - "homeassistant"

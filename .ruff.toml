@@ -1,17 +1,18 @@
 # Ruff configuration.
 #
-# Per-tool config lives in its own file here -- see mypy.ini and pytest.ini --
-# and there is no pyproject.toml. Adding one only to hold these settings would
-# make uv treat the repo as a buildable project, which it is not.
+# Each tool has its own configuration file here (see mypy.ini and pytest.ini),
+# and there is no pyproject.toml. If we added one only for these settings, uv
+# would think that the repository is a project that it can build, and it is
+# not.
 #
-# `line-length` is what `ruff format` wraps to, so CI and a local run have to
-# agree on it. `target-version` matches .python-version and Home Assistant's
-# own floor; without a pyproject.toml there is no `requires-python` for ruff to
-# infer it from, so version-dependent rules would otherwise have nothing to
-# work against.
+# `ruff format` wraps lines at `line-length`, so CI and a local run must use
+# the same value. `target-version` is the same as .python-version and the
+# minimum Python version of Home Assistant. Without a pyproject.toml, there is
+# no `requires-python` from which ruff can get it. So rules that depend on
+# the version would have no version to use.
 line-length    = 88
 target-version = "py314"
 
-# Deliberately no `[lint] select`: ruff 0.16's default rule set is much wider
-# than the `E4, E7, E9, F` the docs describe. Naming a narrower set here would
-# silently switch rules off.
+# No `[lint] select`, on purpose: ruff 0.16's default rule set is much larger
+# than the `E4, E7, E9, F` that the documentation describes. A smaller list
+# here would turn rules off with no message.

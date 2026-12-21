@@ -6,11 +6,11 @@ name: Release Drafter
       - main
   pull_request:
     types: [opened, reopened, synchronize, edited]
-  # The draft's version depends on the month, and it is only rewritten when
-  # this runs. Without a run on the 1st, a draft last touched by an October
-  # merge still reads 2026.10.x in November until something else merges.
-  # 06:05 UTC is after midnight in New York in both standard and daylight
-  # time, which is the month `scripts/next_calver.py` counts in.
+  # The draft's version depends on the month, and it changes only when this
+  # workflow runs. Without a run on the 1st, a draft from an October merge
+  # still shows 2026.10.x in November, until another merge. 06:05 UTC is after
+  # midnight in New York in standard time and in daylight time.
+  # `scripts/next_calver.py` uses the month in New York.
   schedule:
     - cron: "5 6 1 * *"
   workflow_dispatch:
@@ -19,13 +19,13 @@ permissions:
   contents: read
 
 jobs:
-  # Two jobs rather than one action on both events. The top-level action
-  # refuses to write anything on a pull_request: the commitish it gets is
-  # refs/pull/N/merge, an ephemeral merge commit, so it forces dry-run and
-  # logs "forcing dry-run mode and disabling publish". Dry-run suppresses
-  # label writes as well as release writes, so with the combined workflow
-  # every pull request merged unlabelled and every changelog entry landed
-  # under "Other changes". The autolabeler sub-action has no such problem.
+  # Two jobs, not one action for both events. On a pull_request, the main
+  # action writes nothing. It gets refs/pull/N/merge, which is a temporary
+  # merge commit, so it uses dry-run mode and logs "forcing dry-run mode and
+  # disabling publish". Dry-run mode writes no labels and no releases. So
+  # with one combined workflow, all pull requests were merged with no labels,
+  # and all changelog entries were in "Other changes". The autolabeler
+  # sub-action does not have this problem.
   autolabel:
     name: Label the pull request
     if: github.event_name == 'pull_request'
@@ -48,13 +48,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # release-drafter can only bump a semver position on the previous tag,
-      # so by itself it proposes 2026.9.4 in November. The CalVer rule --
-      # this month's .0, then the next patch -- is worked out here and passed
-      # in, and the action's `version` input overrides what it resolved.
-      # A failure to read the latest release fails the job rather than
-      # falling back to `.0`: a wrong number on the draft is the outcome
-      # this step exists to prevent.
+      # release-drafter can only increase one semver number of the last tag,
+      # so alone it gives 2026.9.4 in November. This step calculates the
+      # CalVer version (this month's .0, then the next patch) and gives it to
+      # the action. The action's `version` input replaces the version that
+      # the action calculated. If the step cannot read the latest release,
+      # the job fails, and does not use `.0`. This step exists to prevent a
+      # wrong number on the draft.
       - name: Work out the CalVer version
         id: calver
         env:
