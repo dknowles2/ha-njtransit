@@ -1000,13 +1000,17 @@ class TestReconfigure:
         assert entry.data[CONF_DESTINATION] == "New York Penn Station"
         assert entry.state is ConfigEntryState.LOADED
         assert isinstance(entry.runtime_data.client, RailDataClient)
+        # The reload's unload sees the entry's *new* data. It must release the
+        # store setup put it in -- the website's -- not the one that data now
+        # names, or the website board and its claim outlive the commute.
+        assert store_for(hass, SOURCE_WEBSITE) is None
 
     async def test_raildata_to_website_drops_the_account(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
-        entry, _account = await setup_raildata_commute(hass)
+        entry, account = await setup_raildata_commute(hass)
 
         result = await entry.start_reconfigure_flow(hass)
         result = await hass.config_entries.flow.async_configure(
@@ -1023,6 +1027,11 @@ class TestReconfigure:
         assert entry.data[CONF_DESTINATION] == NY_PENN
         assert entry.state is ConfigEntryState.LOADED
         assert not isinstance(entry.runtime_data.client, RailDataClient)
+        # The account's store outlives the commute, so a claim left on it by
+        # releasing the wrong store would keep its board polling for nobody.
+        account_store = store_for(hass, account.runtime_data.store_key)
+        assert account_store is not None
+        assert account_store.boards == {}
 
     async def test_an_unreachable_station_list_aborts(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
