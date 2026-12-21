@@ -28,6 +28,11 @@ class TestPenn:
             ("AA-A150TK", "7"),
             # Recorded beside the board: train 3889 posted on 3, standing here.
             ("aa-a190tk", "3"),
+            # Platform 1's set is reported on a route indication, not on
+            # AA-A210TK: 1,079 of 1,094 departures standing here at the
+            # board's first posting left from 1 (#130).
+            ("AA-145R", "1"),
+            ("aa-145r", "1"),
         ],
     )
     def test_decodes_platform_circuits(self, circuit: str, platform: str) -> None:
@@ -41,6 +46,12 @@ class TestPenn:
             "JO-AJO13AP",
             "JO-AJO13AUP",
             "AA-A190DP",
+            # The routes a set from platform 1 crosses on its way out: it
+            # has left the platform, so these must not decode to 1.
+            "AA-143R",
+            "AA-139R",
+            "AA-125R",
+            "AA-125DN",
             # Track circuits that are not platforms: the throat and beyond.
             "AA-A2TK",
             "AA-062TK",
