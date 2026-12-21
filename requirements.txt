@@ -8,6 +8,12 @@ coverage==7.18.0
 # up an entry fails on `No module named 'hass_frontend'`. Pinned to what
 # `homeassistant` below asks for.
 home-assistant-frontend==20261125.6
+# Pulled in unpinned by `home-assistant-bluetooth`. `pytest-homeassistant`
+# patches `habluetooth.util.recover_adapter`, which 10.0.0 removed, so every
+# test errors at setup. Home Assistant constrains it to this version in its
+# own `package_constraints.txt`. Drop the pin when a release of the two
+# above moves past it.
+habluetooth==7.2.1
 homeassistant==2026.12.2
 mypy==2.4.1
 pip>=26.3.1
