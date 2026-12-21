@@ -452,9 +452,10 @@ https://github.com/dknowles2/ha-njtransit/blob/main/blueprints/automation/njtran
 > HACS won't install this — a HACS repository has one category, and this one
 > is `integration`. Import by URL instead; it works from any repository.
 
-Three inputs: the **commute** to watch, an optional **schedule** limiting it to
-hours you actually travel, and the **actions** to run. Your actions get two
-variables:
+Four inputs: the **commute** to watch, an optional **schedule** limiting it to
+hours you actually travel, optional **commute days** — on/off entities such as
+a [Workday][workday] sensor that must all be `on`, so holidays and days off
+stay quiet — and the **actions** to run. Your actions get two variables:
 
 | Variable | Contents |
 |---|---|
@@ -937,6 +938,7 @@ repository's license.
 [build-shield]: https://github.com/dknowles2/ha-njtransit/actions/workflows/build-and-test.yml/badge.svg
 [releases]: https://github.com/dknowles2/ha-njtransit/releases/latest
 [import]: https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdknowles2%2Fha-njtransit%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fnjtransit%2Fcommute_disruption.yaml
+[workday]: https://www.home-assistant.io/integrations/workday/
 [import-shield]: https://my.home-assistant.io/badges/blueprint_import.svg
 [import-live]: https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdknowles2%2Fha-njtransit%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fnjtransit%2Ffavorite_live_activity.yaml
 [import-live-shield]: https://my.home-assistant.io/badges/blueprint_import.svg
