@@ -1,9 +1,9 @@
-"""Coordinator failure and degradation paths.
+"""What the coordinators do when something fails.
 
-The happy paths are covered by test_init.py. These cover what happens when the
-endpoint misbehaves, which for an undocumented API is not an edge case -- it
-is the expected long-run behaviour, and it is where this integration either
-degrades gracefully or falls over.
+test_init.py tests the normal cases. These tests check what occurs when the
+endpoint does not work correctly. For an API with no documentation, this is
+not a rare case. It will occur over time. This is where the integration
+continues to work with less data, or stops working.
 """
 
 from __future__ import annotations
@@ -41,8 +41,8 @@ CAPTURED_AT = datetime(2026, 8, 3, 8, 20, tzinfo=TZ)
 WAF_REJECTION = {"status": 400, "message": "Malformed request"}
 SCHEMA_DRIFT = {"data": {"errors": [{"message": 'Cannot query field "whatever"'}]}}
 
-# These tests drive _async_update_data directly, so the interval only has to
-# be a valid timedelta; nothing schedules against it.
+# These tests call _async_update_data directly, so the interval only needs to
+# be a valid timedelta. Nothing uses it to schedule.
 POLL = timedelta(seconds=60)
 
 
@@ -53,17 +53,17 @@ def at_capture_time_fixture(freezer: FrozenDateTimeFactory) -> None:
 
 
 def client(hass: HomeAssistant) -> NJTransitClient:
-    """Return a client using Home Assistant's shared session."""
+    """Return a client that uses Home Assistant's shared session."""
     from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
     return NJTransitClient(async_get_clientsession(hass))
 
 
 class TestErrorTranslation:
-    """Every coordinator turns an API failure into UpdateFailed.
+    """Each coordinator changes an API failure into UpdateFailed.
 
-    Letting a raw NJTransitError escape would mark the coordinator failed
-    without the message reaching the log, so the distinction matters.
+    If a NJTransitError were not changed, the coordinator would fail, but the
+    message would not go to the log. So this difference is important.
     """
 
     @pytest.mark.parametrize(
@@ -124,11 +124,12 @@ class TestErrorTranslation:
 
 
 class TestRouteDegradation:
-    """The route coordinator fails soft rather than raising.
+    """The route coordinator does not raise an error when it fails.
 
-    Everything else goes unavailable on failure. This one must not: losing the
-    destination filter is survivable because `usable_departures` unions it with
-    label matching, but losing the entity is not.
+    All the other coordinators become unavailable when they fail. This one
+    must not. The integration can work without the destination filter,
+    because `usable_departures` also matches by label. It cannot work without
+    the entity.
     """
 
     async def test_a_failure_is_reported_as_incomplete(
@@ -145,10 +146,10 @@ class TestRouteDegradation:
     async def test_no_service_is_not_a_failure(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """An unserved pair and a typo produce the same generic error.
+        """A pair with no service and a wrong name give the same general error.
 
-        The config flow validates names up front, so this is read as no
-        service rather than propagated.
+        The config flow checks the names before setup, so here this error
+        means no service, and the coordinator does not raise it.
         """
         install_api_mock(
             aioclient_mock,
@@ -163,10 +164,9 @@ class TestRouteDegradation:
     async def test_a_later_failure_keeps_the_previous_filter(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Blanking the filter would widen every entity to the whole board.
+        """With an empty filter, all entities would show the whole board.
 
-        A stale filter is wrong in a small way; no filter is wrong in a large
-        one.
+        An old filter is a little wrong. No filter is very wrong.
         """
         install_api_mock(aioclient_mock)
         coordinator = RouteCoordinator(hass, client(hass), SHORT_HILLS, NY_PENN)
@@ -183,12 +183,12 @@ class TestRouteDegradation:
 
 
 class TestBoardSharing:
-    """Reference counting edge cases beyond the two in test_init."""
+    """More reference counting cases, in addition to the two in test_init."""
 
     async def test_releasing_an_unknown_station_is_a_no_op(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Unload paths must not depend on having claimed anything."""
+        """Unload must work also when nothing was claimed."""
         install_api_mock(aioclient_mock)
         entry = make_entry()
         await setup_entry(hass, entry)
@@ -218,16 +218,17 @@ class TestBoardSharing:
 
 
 class TestProgressCoordinator:
-    """Following one train, and knowing when not to."""
+    """Follow one train, and know when not to."""
 
     async def test_returns_none_without_a_train_to_follow(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """No request at all -- that is what keeps this affordable.
+        """No request. This keeps the number of requests low.
 
-        The stop list cannot be batched, so following every train would be a
-        request each. Skipping when nothing is close is the whole reason
-        per-train tracking is viable here.
+        You cannot get the stop list for many trains in one request, so to
+        follow each train would need one request for each. Because the code
+        skips the request when no train is near, we can follow single
+        trains.
         """
         mocker = AiohttpClientMocker()
         called = install_api_mock(mocker)
@@ -248,11 +249,11 @@ class TestProgressCoordinator:
     async def test_the_chooser_is_told_which_run_is_being_followed(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Without it the chooser cannot stay with a departed train.
+        """Without it, the chooser cannot keep a train that has left.
 
-        The board drops a train the moment it leaves, so a chooser that only
-        sees the board would hand the tracker to the next favourite while
-        someone is sitting on the previous one.
+        The board removes a train when it leaves. So a chooser that sees only
+        the board would follow the next favorite train while a person is on
+        the previous one.
         """
         seen: list[str | None] = []
 
@@ -277,7 +278,7 @@ class TestProgressCoordinator:
     async def test_a_train_not_running_today_is_not_a_failure(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Normal on a weekend, or after a timetable change."""
+        """Normal on a weekend, or after a change to the timetable."""
         mocker = AiohttpClientMocker()
         install_api_mock(
             mocker, {"TrainStopList": {"data": {"getTrainStopList": None}}}
@@ -298,16 +299,16 @@ class TestProgressCoordinator:
 
 
 class TestRouteRefreshCadence:
-    """The route re-resolves at a fixed early-morning time, not setup + 24h."""
+    """The route updates at a fixed time early in the morning, not setup + 24h."""
 
     @pytest.mark.parametrize(
         ("now", "expected"),
         [
-            # Before the hour: later today.
+            # Before that time: later today.
             (datetime(2026, 9, 14, 0, 30, tzinfo=TZ), timedelta(hours=1, minutes=15)),
-            # After it: tomorrow.
+            # After that time: tomorrow.
             (datetime(2026, 9, 14, 15, 0, tzinfo=TZ), timedelta(hours=10, minutes=45)),
-            # On it: a full day, never zero.
+            # At that time: a full day, never zero.
             (datetime(2026, 9, 14, 1, 45, tzinfo=TZ), timedelta(days=1)),
         ],
     )

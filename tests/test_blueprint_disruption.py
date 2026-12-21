@@ -1,12 +1,13 @@
-"""The disruption blueprint, driven as a real automation.
+"""The disruption blueprint, run as a real automation.
 
-Its whole job is deciding when *not* to speak. The delay in a reason string
-wobbles every poll -- "is 6 minutes late" becomes "is 7 minutes late" -- and
-diffing raw text once produced five notifications in seven minutes on a train
-whose situation had not changed. Everything below is a variation on that.
+Its main job is to decide when *not* to send a message. The delay in a reason
+changes a little at each poll ("is 6 minutes late" becomes "is 7 minutes
+late"). When the blueprint compared the text, it once sent five notifications
+in seven minutes for a train whose state had not changed. All the tests below
+are versions of that case.
 
-The blueprint takes its action as an input, so these tests hand it a call to a
-mocked service and read back what it was given.
+The blueprint gets its action as an input. So these tests give it a call to a
+mock service, and read what the service got.
 """
 
 from __future__ import annotations
@@ -35,12 +36,12 @@ OTHER_LATE = "Train 6311 (8:28 AM) is {} minutes late"
 
 @pytest.fixture(name="alerts")
 def alerts_fixture(hass: HomeAssistant) -> list[ServiceCall]:
-    """Record what the blueprint decided was worth saying."""
+    """Record the messages that the blueprint decided to send."""
     return async_mock_service(hass, "notify", "commute")
 
 
 async def install(hass: HomeAssistant, **inputs: Any) -> None:
-    """Load the real blueprint and build an automation from it."""
+    """Load the real blueprint and make an automation from it."""
 
     def copy() -> None:
         destination = Path(hass.config.path("blueprints/automation/njtransit"))
@@ -78,7 +79,7 @@ async def install(hass: HomeAssistant, **inputs: Any) -> None:
 
 
 def set_reasons(hass: HomeAssistant, reasons: list[str]) -> None:
-    """Publish a new set of reasons on the disruption sensor."""
+    """Set a new list of reasons on the disruption sensor."""
     hass.states.async_set(
         SENSOR,
         "on" if reasons else "off",
@@ -98,7 +99,7 @@ def messages(calls: list[ServiceCall]) -> list[str]:
 async def test_a_new_problem_is_announced(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """The baseline. Everything below asserts silence."""
+    """The normal case. All tests below check that nothing is sent."""
     await install(hass)
     set_reasons(hass, [])
     await hass.async_block_till_done()
@@ -112,11 +113,12 @@ async def test_a_new_problem_is_announced(
 async def test_a_delay_drifting_inside_its_band_is_silent(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """The failure this blueprint was rewritten for.
+    """The failure that caused us to write this blueprint again.
 
-    A train sitting at 5, then 6, then 7 minutes late is one unchanged fact
-    wearing three different strings. Diffing the raw text announced each one:
-    five notifications in seven minutes, observed in the wild.
+    A train that is 5, then 6, then 7 minutes late is one fact that did not
+    change, with three different strings. When the blueprint compared the
+    text, it sent a message for each one: five notifications in seven
+    minutes, on a real phone.
     """
     await install(hass)
     set_reasons(hass, [])
@@ -136,7 +138,7 @@ async def test_a_delay_drifting_inside_its_band_is_silent(
 async def test_crossing_into_a_worse_band_is_announced(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """Debouncing must not become silence. Ten minutes is a different problem."""
+    """Debouncing must not stop all messages. Ten minutes is a different problem."""
     await install(hass)
     set_reasons(hass, [])
     await hass.async_block_till_done()
@@ -152,11 +154,11 @@ async def test_crossing_into_a_worse_band_is_announced(
 async def test_a_train_recovering_says_nothing(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """News, but not bad news, and not what an alert is for.
+    """News, but good news, and an alert is not for that.
 
-    Comparing bands for equality rather than for an increase announced a train
-    improving from 12 minutes late to 6 -- which reads on a phone exactly like
-    a fresh problem.
+    When the blueprint checked if the group changed, and not if it increased,
+    it sent a message when a train went from 12 minutes late to 6. On a phone,
+    that looks the same as a new problem.
     """
     await install(hass)
     set_reasons(hass, [])
@@ -173,10 +175,11 @@ async def test_a_train_recovering_says_nothing(
 async def test_the_message_carries_the_real_delay_not_the_band(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """Only the decision to speak is debounced, never the wording.
+    """Debouncing applies only to the decision to send, never to the text.
 
-    Bucketing is a comparison device. A notification reading "is 10 minutes
-    late" when the train is 12 would be the debouncing leaking into the text.
+    The groups are only for comparison. A notification that says "is 10
+    minutes late" when the train is 12 minutes late would put the group into
+    the text.
     """
     await install(hass)
     set_reasons(hass, [])
@@ -191,10 +194,10 @@ async def test_the_message_carries_the_real_delay_not_the_band(
 async def test_a_second_train_failing_mid_disruption_is_announced(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """The reason this triggers on the attribute rather than on the state.
+    """The reason that this uses a trigger on the attribute, not on the state.
 
-    The sensor is already `on`, so a state trigger would stay silent through
-    the entire rest of the disruption.
+    The sensor is already `on`, so a state trigger would send nothing for
+    the rest of the disruption.
     """
     await install(hass)
     set_reasons(hass, [])
@@ -211,7 +214,7 @@ async def test_a_second_train_failing_mid_disruption_is_announced(
 async def test_an_unchanged_cancellation_is_not_repeated(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """Cancellations have no volatile part, so they are compared as-is."""
+    """Cancellations have no part that changes, so they are compared as they are."""
     await install(hass)
     set_reasons(hass, [])
     await hass.async_block_till_done()
@@ -227,7 +230,7 @@ async def test_an_unchanged_cancellation_is_not_repeated(
 async def test_a_problem_clearing_is_not_an_alert(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """The list only shrinks, so there is nothing fresh in it."""
+    """The list only gets shorter, so it has nothing new."""
     await install(hass)
     set_reasons(hass, [])
     await hass.async_block_till_done()
@@ -243,7 +246,7 @@ async def test_a_problem_clearing_is_not_an_alert(
 async def test_nothing_is_sent_outside_the_commute_window(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """A 3am cancellation must not wake anyone."""
+    """A cancellation at 3 a.m. must not wake anyone."""
     hass.states.async_set("schedule.commute", "off")
     await install(hass, commute_window=["schedule.commute"])
     set_reasons(hass, [])
@@ -258,7 +261,7 @@ async def test_nothing_is_sent_outside_the_commute_window(
 async def test_nothing_is_sent_on_a_day_off(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """A holiday cancellation is not news to someone staying home."""
+    """A cancellation on a holiday is not news for a person at home."""
     hass.states.async_set("binary_sensor.workday", "off")
     await install(hass, commute_day=["binary_sensor.workday"])
     set_reasons(hass, [])
@@ -273,10 +276,11 @@ async def test_nothing_is_sent_on_a_day_off(
 async def test_every_commute_day_entity_must_be_on(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """Several day entities combine with AND, unlike windows.
+    """More than one day entity uses AND. Windows do not.
 
-    Each is its own reason to stay quiet -- a public holiday, a day off, a
-    trip -- so a workday that is also a vacation day must stay silent.
+    Each one is a separate reason to send nothing (a public holiday, a day
+    off, a trip). So on a workday that is also a vacation day, the blueprint
+    must send nothing.
     """
     hass.states.async_set("binary_sensor.workday", "on")
     hass.states.async_set("input_boolean.day_off", "off")
@@ -299,10 +303,10 @@ async def test_every_commute_day_entity_must_be_on(
 async def test_an_unset_window_does_not_block_everything(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:
-    """An empty list means "no restriction", not "never".
+    """An empty list means "no limit", not "never".
 
-    Read the other way this input would silently switch the whole automation
-    off for everyone who left it alone, which is its default.
+    If it meant "never", this input would stop the whole automation, with no
+    message, for all users who did not set it. Empty is the default.
     """
     await install(hass)
     set_reasons(hass, [])
@@ -317,12 +321,12 @@ async def test_an_unset_window_does_not_block_everything(
 async def test_a_sensor_without_reasons_yet_is_read_as_empty(
     hass: HomeAssistant, alerts: list[ServiceCall], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A state with no ``reasons`` attribute is an empty list, and quietly so.
+    """A state with no ``reasons`` attribute is an empty list, with no warning.
 
-    The sensor has no attributes while it is unavailable -- at startup, or
-    when the integration reloads. Reading ``attributes.reasons`` off such a
-    state used to log a template variable warning on every one of those
-    transitions, though the result was already treated as empty.
+    The sensor has no attributes while it is unavailable (at startup, or when
+    the integration reloads). Before, a read of ``attributes.reasons`` from
+    such a state logged a template variable warning at each of those changes,
+    but the result was already used as empty.
     """
     await install(hass)
     hass.states.async_set(SENSOR, "unavailable", {})

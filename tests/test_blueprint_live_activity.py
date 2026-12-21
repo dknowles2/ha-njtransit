@@ -1,16 +1,16 @@
-"""The Live Activity blueprint, driven as a real automation.
+"""The Live Activity blueprint, run as a real automation.
 
-Every blueprint bug this repository has had was invisible to the Python suite
-and visible on a phone: a countdown to a cancelled train, a notification on a
-day off, `as_timestamp` raising on `unknown` for the twenty hours a day there
-is no train. None of them are logic the integration owns, so none of them could
-be caught by testing the integration.
+The Python tests did not find any of the blueprint bugs in this repository, but
+you could see all of them on a phone: a countdown to a cancelled train, a
+notification on a day off, and `as_timestamp` raising an error on `unknown` for
+the twenty hours a day when there is no train. The integration does not own
+that logic, so tests of the integration could not find these bugs.
 
-So the blueprint is loaded into Home Assistant here and triggered, exactly as
-it is in production. The commute's sensors are set by hand rather than by
-running the integration -- the blueprint reads entity ids and knows nothing
-about where they came from, and faking them keeps a blueprint failure from
-looking like an API failure.
+So here, the blueprint is loaded into Home Assistant and triggered, as in
+real use. The test sets the commute's sensors by hand, and does not run the
+integration. The blueprint reads entity IDs and does not know where they come
+from. With states set by hand, a blueprint failure does not look like an API
+failure.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ FAVORITE = f"{PREFIX}_next_favorite"
 PROGRESS = f"{PREFIX}_stops_away"
 ROWS = [f"{PREFIX}_next_departure", f"{PREFIX}_departure_2", f"{PREFIX}_departure_3"]
 
-# The blueprint derives the action it calls from the notify entity picked.
+# The blueprint gets the name of the action from the selected notify entity.
 NOTIFY_ENTITY = "notify.test_phone"
 NOTIFY_SERVICE = "mobile_app_test_phone"
 
@@ -61,10 +61,10 @@ def departure(
 ) -> tuple[str, dict[str, Any]]:
     """Return the state and attributes of one departure sensor.
 
-    `status_raw` is the board's own wording, passed through untouched, and it
-    is a live countdown -- so it changes every minute of every wait. It is a
-    default here rather than a detail of one test because its presence is what
-    makes a bare state trigger fire once a minute.
+    `status_raw` is the board's own text, with no change, and it is a live
+    countdown. So it changes each minute while you wait. It is a default here,
+    not a detail of one test, because it makes a state trigger with no
+    attribute fire each minute.
     """
     return (
         when.isoformat() if when else "unknown",
@@ -95,11 +95,11 @@ def departure(
 
 
 def riding(hass: HomeAssistant) -> None:
-    """Put a journey on the progress sensor, as the integration would.
+    """Put a trip on the progress sensor, as the integration does.
 
-    `on_board` is the integration's reading of the *train* -- origin behind
-    it, destination still ahead. It says nothing about where the phone is,
-    which is the whole reason the window has to gate this.
+    `on_board` describes the *train*: it has passed the origin, and the
+    destination is still ahead. It tells nothing about where the phone is.
+    That is why the window must control this.
     """
     hass.states.async_set(
         PROGRESS,
@@ -123,11 +123,11 @@ def set_board(hass: HomeAssistant, rows: list[tuple[str, dict[str, Any]]]) -> No
 
 @pytest.fixture(autouse=True)
 def expected_lingering_timers() -> bool:
-    """Allow the blueprint's own repeating timer to outlive a test.
+    """Permit the blueprint's repeating timer to continue after a test.
 
-    It refreshes on a five-minute `time_pattern` because crossing into the
-    lead window is the passage of time, which no state change announces. That
-    is a real registered timer, not a leak.
+    It updates on a five-minute `time_pattern`, because the train comes into
+    the lead time only as time passes, and no state change tells this. That is
+    a real registered timer, not a leak.
     """
     return True
 
@@ -139,7 +139,7 @@ def notifications_fixture(hass: HomeAssistant) -> list[ServiceCall]:
 
 
 async def install(hass: HomeAssistant, **inputs: Any) -> None:
-    """Load the real blueprint and build an automation from it."""
+    """Load the real blueprint and make an automation from it."""
 
     def copy() -> None:
         destination = Path(hass.config.path("blueprints/automation/njtransit"))
@@ -171,9 +171,9 @@ async def install(hass: HomeAssistant, **inputs: Any) -> None:
 def pushes(calls: list[ServiceCall]) -> list[dict[str, Any]]:
     """Return only the calls that put something on the phone.
 
-    `clear_notification` is how the blueprint tidies up and it fires on every
-    quiet poll, so counting it as a notification would make "sent nothing"
-    impossible to assert.
+    The blueprint uses `clear_notification` to clean up, and it runs at each
+    poll that has no change. If we counted it as a notification, we could not
+    check that the blueprint "sent nothing".
     """
     return [
         call.data for call in calls if call.data.get("message") != "clear_notification"
@@ -185,7 +185,7 @@ async def test_a_train_inside_the_window_reaches_the_phone(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The baseline. Everything below asserts something is *not* sent."""
+    """The normal case. All tests below check that something is *not* sent."""
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
     await install(hass)
@@ -209,14 +209,14 @@ async def test_no_train_at_all_renders_without_raising(
     caplog: pytest.LogCaptureFixture,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The failure that reached the log, and the reason this file exists.
+    """The failure that was in the log, and the reason that this file exists.
 
         as_timestamp got invalid input 'unknown' ... but no default was
         specified
 
-    Variables render on every trigger regardless of which branch the actions
-    take, so an expression only safe when an activity is showing brings the
-    whole automation down for the twenty hours a day there is no train.
+    Variables are rendered at each trigger, for all branches of the actions.
+    So an expression that is safe only when an activity shows stops the whole
+    automation for the twenty hours a day when there is no train.
     """
     freezer.move_to(MORNING)
     await install(hass)
@@ -235,12 +235,12 @@ async def test_nothing_is_sent_outside_the_commute_window(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """A schedule that excludes a day has to actually exclude it.
+    """A schedule that does not include a day must stop the activity on that day.
 
-    The window spent its first weeks resetting the dismissed flag and nothing
-    else, so a commute schedule running Tuesday to Thursday still counted down
-    on a Friday. Location cannot substitute: on a day worked from home you are
-    exactly where you would be if you were about to travel.
+    In its first weeks, the window only reset the dismissed flag. So with a
+    commute schedule from Tuesday to Thursday, the countdown still showed on a
+    Friday. Location cannot do this: on a day when you work from home, you
+    are at the same place as when you are about to travel.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
@@ -259,27 +259,28 @@ async def test_the_arrival_countdown_is_gated_by_the_window_too(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The second time a day off got a notification, and the harder half.
+    """The second time that a day off got a notification, and the more difficult part.
 
-    The departure countdown was gated and the arrival countdown was not, on
-    the reasoning that a window closing at 10:00 must not cut off a train
-    arriving at 10:30. That rested on `on_board` meaning "you are on this
-    train". It does not -- it means the train has passed your station, which
-    happens every weekday whether or not you were aboard.
+    The window controlled the departure countdown, but not the arrival
+    countdown. The reason was that a window that ends at 10:00 must not stop
+    the countdown of a train that arrives at 10:30. That assumed that
+    `on_board` means "you are on this train". It does not. It means that the
+    train has passed your station, which occurs each weekday, also when you
+    are not on it.
 
-    So the favourite ran on a Monday off, left Short Hills, flipped
-    `on_board`, and put an arrival countdown on a Lock Screen at 07:35. The
-    only reason it stopped was the owner reaching for Dismiss.
+    So on a Monday off, the favorite train left Short Hills, `on_board`
+    became true, and a Lock Screen showed an arrival countdown at 07:35. It
+    stopped only because the owner tapped Dismiss.
     """
     freezer.move_to(MORNING)
     hass.states.async_set("schedule.commute", "off")
     await install(hass, commute_window=["schedule.commute"])
 
-    # The board has dropped this train: it has left. Nothing here is about
-    # where the phone is, which is the whole problem.
+    # The board removed this train, because it left. Nothing here tells where
+    # the phone is, and that is the problem.
     riding(hass)
-    # The favourite is a trigger and the progress sensor is not, so the
-    # journey has to be in place before this line or nothing re-evaluates.
+    # The favorite sensor is a trigger and the progress sensor is not. So the
+    # trip must be set before this line. If not, nothing runs again.
     hass.states.async_set(FAVORITE, "unknown", {"favorites": ["6320"]})
     await hass.async_block_till_done()
 
@@ -291,19 +292,19 @@ async def test_the_arrival_countdown_still_runs_inside_the_window(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The gate must not silence the half that is actually useful.
+    """The check must not stop the part that is useful.
 
-    Gating on the window and gating on location are different decisions: the
-    zones that make sense for waiting are exactly the places you are not once
-    the train is moving, so `riding` stays ungated on presence.
+    A check on the window and a check on location are different decisions.
+    The zones for waiting are the places where you are not when the train
+    moves. So location does not control `riding`.
     """
     freezer.move_to(MORNING)
     hass.states.async_set("schedule.commute", "on")
     await install(hass, commute_window=["schedule.commute"])
 
     riding(hass)
-    # The favourite is a trigger and the progress sensor is not, so the
-    # journey has to be in place before this line or nothing re-evaluates.
+    # The favorite sensor is a trigger and the progress sensor is not. So the
+    # trip must be set before this line. If not, nothing runs again.
     hass.states.async_set(FAVORITE, "unknown", {"favorites": ["6320"]})
     await hass.async_block_till_done()
 
@@ -316,11 +317,12 @@ async def test_a_working_from_home_day_inside_the_window_is_silent(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The window says when you travel; the commute day says whether you do.
+    """The window tells when you travel. The commute day tells if you travel.
 
-    A commute schedule is the same every Monday, so on a Monday worked from
-    home it is on, you are at home, and the favourite is due: everything the
-    window and presence can see says "send it". Only a day sensor can say no.
+    A commute schedule is the same each Monday. So on a Monday when you work
+    from home, the schedule is on, you are at home, and the favorite train is
+    due. All that the window and location can see says "send it". Only a day
+    sensor can say no.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
@@ -344,10 +346,10 @@ async def test_the_arrival_countdown_is_gated_by_the_commute_day_too(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The favourite still leaves on a day off and still flips `on_board`.
+    """The favorite still leaves on a day off, and `on_board` still becomes true.
 
-    That is how a day off got an arrival countdown once already, through the
-    window; the day gate has to close the same door.
+    That is how a day off got an arrival countdown one time already, through
+    the window. The day check must stop the same problem.
     """
     freezer.move_to(MORNING)
     hass.states.async_set("schedule.commute", "on")
@@ -370,7 +372,7 @@ async def test_every_commute_day_entity_has_to_be_on(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Days combine with AND: each one off is its own reason to stay quiet."""
+    """Days use AND: each day that is off is a separate reason to send nothing."""
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
     hass.states.async_set("binary_sensor.workday", "on")
@@ -395,12 +397,12 @@ async def test_a_cancelled_board_is_not_counted_down_to(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """During a line suspension the honest Live Activity is no Live Activity.
+    """During a line suspension, the correct Live Activity is no Live Activity.
 
-    A cancelled service stays on the board -- that is the point of it being
-    there -- so "the next train out" is not "the next train you could board".
-    A chronometer ticking toward a departure reads as a train that is coming,
-    and a Lock Screen has no room for the caveat.
+    A cancelled train stays on the board, so that you can see it. So "the
+    next train" is not "the next train that you can take". A countdown to a
+    departure looks like a train that will come, and a Lock Screen has no
+    space to explain.
     """
     freezer.move_to(MORNING)
     await install(hass, follow_any_train=True)
@@ -427,7 +429,7 @@ async def test_the_fallback_skips_past_a_cancelled_first_row(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """One cancelled train is not a suspension: take the next one you can board."""
+    """One cancelled train is not a suspension: use the next train that you can take."""
     freezer.move_to(MORNING)
     boardable = MORNING + timedelta(minutes=20)
     await install(hass, follow_any_train=True)
@@ -460,13 +462,13 @@ async def test_an_update_does_not_interrupt(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The activity replaces what is on screen; it does not announce itself.
+    """The activity replaces what is on the screen. It does not make an alert.
 
-    Reusing the `tag` is what stops these stacking, and it was mistaken for
-    what stops them making a sound. It is not: without an interruption level
-    iOS alerts on every push, so a train whose track appeared and whose status
-    slipped buzzed the wrist for each. The companion notification has always
-    set this; the activity, which is sent far more often, did not.
+    The same `tag` stops a stack of notifications. We thought that it also
+    stopped the sound. It does not: without an interruption level, iOS makes
+    an alert for each push. So when a train got a track and then became late,
+    the watch vibrated for each one. The other notification always set this,
+    but the activity, which is sent much more often, did not.
     """
     freezer.move_to(MORNING)
     await install(hass)
@@ -483,13 +485,13 @@ async def test_the_boards_own_countdown_is_not_news(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """A minute passing is not a change worth a push.
+    """One minute that passes is not a reason to send a push.
 
-    `status_raw` ticks from "in 23 Min" to "in 22 Min" once a minute and a
-    bare state trigger fires on any attribute, so the phone was handed a fresh
-    copy of an unchanged activity every minute of the wait. The chronometer on
-    the phone is what is supposed to be counting down between updates -- that
-    is the whole reason the blueprint claims not to push once a minute.
+    `status_raw` changes from "in 23 Min" to "in 22 Min" each minute, and a
+    state trigger with no attribute fires when any attribute changes. So the
+    phone got a new copy of the same activity each minute while you waited.
+    The chronometer on the phone must count down between updates. That is
+    why the blueprint says that it does not send an update each minute.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=23)
@@ -510,11 +512,11 @@ async def test_a_track_appearing_is_news(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The other half of the same guard, and the reason it lists fields.
+    """The other half of the same check, and the reason that it lists fields.
 
-    Suppressing the minute tick is only safe if everything a commuter reads
-    still gets through. A track appearing is the one people are waiting on --
-    it is why they are looking at the Lock Screen at all.
+    It is safe to stop the update each minute only if all that a commuter
+    reads is still sent. People wait for the track. That is why they look at
+    the Lock Screen.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=23)
@@ -538,8 +540,8 @@ async def test_a_signaled_track_is_shown_as_likely(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Before the board posts, the signaling system's platform stands in,
-    marked as a likelihood."""
+    """Before the board shows a track, the signal system's platform is shown,
+    marked as "likely"."""
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=20)
     await install(hass)
@@ -557,7 +559,7 @@ async def test_a_signaled_track_appearing_is_news(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Same guard as a posted track: it is the field people are waiting on."""
+    """The same check as a board track: people wait for this field."""
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=23)
     await install(hass)
@@ -580,8 +582,8 @@ async def test_the_board_posting_drops_the_likely(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Once the board confirms, the hedge goes -- and a board that disagrees
-    with the signal wins outright."""
+    """When the board shows the track, "likely" is removed. If the board does
+    not agree with the signal, the board is always used."""
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
     await install(hass)
@@ -601,9 +603,9 @@ async def test_the_board_posting_drops_the_likely(
     assert "3" not in sent[-1]["title"].split("Track", 1)[1]
 
 
-# A house, and the station a six-hundred-metre walk from it. The numbers are
-# not the real ones but the geometry is: the station is far outside a home
-# zone's radius, which is the whole of the bug below.
+# A house, and a station that is a 600-meter walk from it. The numbers are not
+# the real numbers, but the positions are the same: the station is far outside
+# the radius of the home zone. That is the cause of the bug below.
 HOME = (40.7300, -74.3200)
 STATION = (40.7250, -74.3240)
 FAR_AWAY = (41.5000, -75.5000)
@@ -611,7 +613,7 @@ PERSON = "person.test_commuter"
 
 
 def place(hass: HomeAssistant, where: tuple[float, float]) -> None:
-    """Put the commuter somewhere, and put home where home is."""
+    """Set the commuter's location, and set the home location."""
     hass.config.latitude, hass.config.longitude = HOME
     hass.states.async_set(
         "zone.home",
@@ -628,16 +630,16 @@ async def test_standing_on_the_platform_counts_as_being_near_the_train(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The bug, measured off the live instance three mornings running.
+    """The bug, measured on the live installation three mornings in a row.
 
-    With zones configured the location gate only ever asked whether the phone
-    was inside one of them, and a station you walk to is not inside the home
-    zone. So the activity appeared at home and was cleared on the walk -- the
-    countdown vanishing a few minutes before the train it was counting down
-    to arrived, which is exactly when it was wanted.
+    With zones set, the location check only asked if the phone was in one of
+    them, and a station that you walk to is not in the home zone. So the
+    activity appeared at home and was cleared during the walk. The countdown
+    went away a few minutes before its train came, which is when you need it
+    most.
 
-    36 m from the origin and 638 m from a 100 m home zone were the real
-    measurements. The geometry here is the same shape.
+    The real distances were 36 m from the origin and 638 m from a 100 m home
+    zone. The positions here have the same layout.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
@@ -655,12 +657,12 @@ async def test_a_different_town_is_still_too_far(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The gate still has to gate.
+    """The check must still stop the activity when it should.
 
-    Reaching for the station radius must not become "always near". Somewhere
-    an hour away is neither in a zone nor at the origin, and a Lock Screen
-    counting down to a train from a station you are nowhere near is the thing
-    this input exists to prevent.
+    The station radius must not make the result "always near". A place one
+    hour away is not in a zone and not at the origin. This input exists to
+    stop a countdown on the Lock Screen to a train from a station that is far
+    from you.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
@@ -678,11 +680,11 @@ async def test_being_in_a_named_zone_still_counts(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The original behaviour, which the station radius is added alongside.
+    """The original behavior. The station radius is an addition to it.
 
-    The evening commute is configured this way round -- an office zone at the
-    far end, nowhere near the origin's own radius -- so a zone match has to
-    keep working on its own.
+    The evening commute is set up like this: an office zone at the other end,
+    far from the radius of the origin. So a zone match must still work
+    alone.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
@@ -700,12 +702,12 @@ async def test_a_delayed_train_past_scheduled_time_stays_on_screen(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """A delayed train must count down to its estimated departure, not vanish.
+    """A late train must count down to its expected departure, and not go away.
 
-    When a train is 15 minutes late and its timetable time passed 5 minutes
-    ago, it is still 10 minutes away. Driving `minutes_out` and `when` from
-    `scheduled + delay_minutes` keeps the Live Activity alive on the Lock
-    Screen until it actually leaves.
+    When a train is 15 minutes late and its timetable time was 5 minutes
+    ago, it leaves in 10 minutes. `minutes_out` and `when` use
+    `scheduled + delay_minutes`, so the Live Activity stays on the Lock Screen
+    until the train leaves.
     """
     freezer.move_to(MORNING)
     scheduled = MORNING - timedelta(minutes=5)
@@ -737,7 +739,7 @@ async def test_a_departed_delayed_train_does_not_keep_counting_down(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Once the board says departed, do not add delay_minutes back on."""
+    """When the board shows departed, do not add delay_minutes again."""
     freezer.move_to(MORNING)
     scheduled = MORNING - timedelta(minutes=5)
     await install(hass)
@@ -761,11 +763,11 @@ async def test_a_cancelled_favourite_omits_chronometer_and_when(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """A cancelled favourite is still worth showing, but never with a timer.
+    """Show a cancelled favorite, but never with a timer.
 
-    A chronometer ticking down toward a cancelled train reads as a service
-    that is coming. Omit `chronometer` and `when` (and any signaled track)
-    so the Lock Screen reports the cancellation without a countdown.
+    A countdown to a cancelled train looks like a train that will come. Do
+    not send `chronometer` and `when` (or a signal track), so that the Lock
+    Screen shows the cancellation with no countdown.
     """
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
@@ -799,17 +801,18 @@ async def test_zone_radius_is_honoured_under_us_customary_units(
     notifications: list[ServiceCall],
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """`distance()` returns miles on US installs, while zone radius is metres.
+    """`distance()` gives miles on US installations, but the zone radius is in meters.
 
-    Multiplying miles by 1000 instead of 1609.344 inflated every zone radius
-    by 61%: 130 m (~0.081 mi) from a 100 m zone looked like 81 m and matched.
+    When the code multiplied miles by 1000, not by 1609.344, all zone radii
+    became 61% larger: 130 m (~0.081 mi) from a 100 m zone looked like 81 m,
+    and it matched.
     """
     hass.config.units = US_CUSTOMARY_SYSTEM
     freezer.move_to(MORNING)
     leaves = MORNING + timedelta(minutes=12)
 
     # 0.00117 deg latitude is ~130 m north of HOME: outside a 100 m zone,
-    # yet 130 m in miles (~0.0808) * 1000 = 80.8 <= 100 under the old bug.
+    # but with the old bug, 130 m in miles (~0.0808) * 1000 = 80.8 <= 100.
     just_outside = (HOME[0] + 0.00117, HOME[1])
     place(hass, just_outside)
     await install(hass, presence_entity=PERSON, presence_zones=["zone.home"])
@@ -821,7 +824,7 @@ async def test_zone_radius_is_honoured_under_us_customary_units(
         "130 m from a 100 m zone matched under US_CUSTOMARY_SYSTEM"
     )
 
-    # 0.00072 deg latitude is ~80 m north of HOME: genuinely inside the 100 m zone.
+    # 0.00072 deg latitude is ~80 m north of HOME: really inside the 100 m zone.
     just_inside = (HOME[0] + 0.00072, HOME[1])
     hass.states.async_set(
         PERSON, "home", {"latitude": just_inside[0], "longitude": just_inside[1]}

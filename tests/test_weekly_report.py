@@ -1,12 +1,12 @@
-"""The weekly report, and the ways it can lie without being wrong.
+"""The weekly report, and how it can give correct numbers that mislead.
 
-Every number it prints is computed by `signal_accuracy`, tested on its own.
-What is left is presentation, and presentation has its own failure: a section
-built from data that stopped arriving days ago looks exactly like one built
-from data that arrived this morning. That is not hypothetical -- the
-collector's host lost outbound network for 57 hours in August, the poller
-correctly logged failures and carried on, and the report went on printing the
-same tables from frozen logs.
+`signal_accuracy` calculates all the numbers that it prints, and has its own
+tests. What is left is how the report shows them, and that can also fail. A
+section made from data that stopped days ago looks the same as a section made
+from data from this morning. This occurred: in August, the collector computer
+had no outbound network for 57 hours. The poller correctly logged the failures
+and continued, and the report continued to print the same tables from old
+logs.
 """
 
 from __future__ import annotations
@@ -28,8 +28,8 @@ def raildata_log(
 ) -> Path:
     """Write a collector log with one scored departure on `day`.
 
-    `last_poll`, when given, appends a heartbeat at that instant, which is
-    what the staleness check reads.
+    If `last_poll` is given, this adds a heartbeat at that time. The age
+    check reads it.
     """
 
     def at(hour: int, minute: int) -> int:
@@ -88,7 +88,7 @@ def test_the_signal_section_scores_the_collector_log(tmp_path: Path) -> None:
 
 
 def test_the_signal_window_excludes_older_days(tmp_path: Path) -> None:
-    """`--signal-days` is what keeps this runnable on the collector host."""
+    """`--signal-days` lets this run on the collector computer."""
     now = datetime.now(UTC)
     old = now.astimezone(TZ).date() - timedelta(days=30)
     section, rows = signal_section(
@@ -105,7 +105,7 @@ def test_a_missing_collector_log_is_not_silently_empty(tmp_path: Path) -> None:
 
 
 def test_a_frozen_collection_says_so(tmp_path: Path) -> None:
-    """The failure this report has actually had: frozen data, current-looking."""
+    """The failure that this report had: old data that looks current."""
     now = datetime.now(UTC)
     frozen = now - STALE_AFTER - timedelta(hours=1)
     section, _ = signal_section(
@@ -133,7 +133,7 @@ def test_a_current_collection_is_not_flagged(tmp_path: Path) -> None:
 
 
 def test_an_unreadable_log_says_so(tmp_path: Path) -> None:
-    """No newest record is not the same as a fresh one."""
+    """No newest record is not the same as a new record."""
     path = tmp_path / "raildata.jsonl"
     path.write_text("not json\n", encoding="utf-8")
     section, _ = signal_section([path], 14, datetime.now(UTC))
@@ -147,7 +147,7 @@ class TestLastRecordAt:
         assert last_record_at(path) == when
 
     def test_skips_a_half_written_last_line(self, tmp_path: Path) -> None:
-        """The collector may be mid-append when the report reads the file."""
+        """The collector can write to the file while the report reads it."""
         when = datetime(2026, 11, 23, 18, 56, tzinfo=UTC)
         path = raildata_log(tmp_path, day=when.date(), last_poll=when)
         with path.open("a", encoding="utf-8") as file:
@@ -155,7 +155,7 @@ class TestLastRecordAt:
         assert last_record_at(path) == when
 
     def test_reads_only_the_tail_of_a_long_log(self, tmp_path: Path) -> None:
-        """The cut-off first line of the window must not be mistaken for data."""
+        """The first line that was cut must not be read as data."""
         when = datetime(2026, 11, 23, 18, 56, tzinfo=UTC)
         path = tmp_path / "raildata.jsonl"
         filler = json.dumps({"type": "poll", "t": 0, "pad": "x" * 500}) + "\n"

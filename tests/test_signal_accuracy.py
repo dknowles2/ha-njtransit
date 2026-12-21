@@ -1,16 +1,16 @@
-"""Scoring the signalled platform against the board that followed it.
+"""Compare the signal platform with the board that came after it.
 
-The test that matters most here is `test_board_revising_itself_is_not_a_miss`.
-Scoring against the board's first posting is the obvious reading of "was the
-signal right", it is what the first hand-rolled version of this measurement
-did, and it is wrong: it counted the signal as having missed on departures
-where the signal named the track the train actually left from and the board
-had merely not settled yet. Six weeks of collection contained ten of those.
+The most important test here is `test_board_revising_itself_is_not_a_miss`.
+To compare with the board's first track seems to be the correct way to ask
+"was the signal correct". The first version of this measurement, which we
+wrote by hand, did this, and it is wrong. It counted a miss for departures
+where the signal showed the track that the train left from, and the board had
+not yet shown its final track. Six weeks of data had ten of these.
 
-The rest guard the narrowness of the claim. A signal only counts if it existed
-before the board spoke -- otherwise the head-start number is measuring a
-sighting that arrived after the answer was already public -- and a platform
-the feed never showed has to come back as no answer rather than a guess.
+The other tests make sure that the result claims only a small thing. A signal
+counts only if it existed before the board showed a track. If not, the lead
+time would measure data that came after the answer was public. A platform
+that the feed never showed must give no answer, not a guess.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ DAY = date(2026, 10, 6)
 
 
 def _at(hour: int, minute: int) -> int:
-    """Return an epoch second on the service day, in Penn's timezone."""
+    """Return an epoch second on the service day, in Penn's time zone."""
     return int(datetime(2026, 10, 6, hour, minute, tzinfo=TZ).timestamp())
 
 
@@ -44,7 +44,7 @@ def _change(
     line: str = "Montclair-Boonton Line",
     scheduled: str = SCHEDULED,
 ) -> dict[str, object]:
-    """One collector change record, with only the fields scoring reads."""
+    """One collector change record, with only the fields that scoring reads."""
     return {
         "type": "change",
         "t": when,
@@ -84,7 +84,7 @@ class TestWhatCountsAsAnAnswer:
     def test_platform_only_seen_after_the_board_posts_is_no_answer(
         self, tmp_path: Path
     ) -> None:
-        """A sighting that arrives after the posting has beaten nothing."""
+        """A platform seen after the board track did not come first."""
         runs = load(
             _log(
                 tmp_path,
@@ -97,7 +97,7 @@ class TestWhatCountsAsAnAnswer:
         assert runs[0].lead_minutes is None
 
     def test_switch_circuits_are_not_platforms(self, tmp_path: Path) -> None:
-        """Route and points indications decode to nothing, so they say nothing."""
+        """Route and switch indications decode to nothing, so they give no answer."""
         runs = load(
             _log(
                 tmp_path,
@@ -109,7 +109,7 @@ class TestWhatCountsAsAnAnswer:
         assert runs[0].signal is None
 
     def test_the_last_sighting_before_the_posting_wins(self, tmp_path: Path) -> None:
-        """The client remembers the most recent platform, so scoring must too."""
+        """The client keeps the latest platform, so scoring must also keep it."""
         runs = load(
             _log(
                 tmp_path,
@@ -128,7 +128,7 @@ class TestWhatCountsAsAnAnswer:
         assert runs == []
 
     def test_arrivals_are_not_scored(self, tmp_path: Path) -> None:
-        """An eastbound train has no departure board to be right about."""
+        """An eastbound train has no departure board to compare with."""
         runs = load(
             _log(
                 tmp_path,
@@ -141,11 +141,11 @@ class TestWhatCountsAsAnAnswer:
 
 class TestTheBoardRevisingItself:
     def test_board_revising_itself_is_not_a_miss(self, tmp_path: Path) -> None:
-        """The track walked to is the last one posted, not the first.
+        """Passengers go to the last track shown, not the first.
 
-        Train 6291 on 2026-10-06: the board posted 1 at 19:28:25 and 4 thirty
-        seconds later, and the signal had said 4 since 19:15. Scored against
-        the first posting this reads as a miss.
+        Train 6291 on 2026-10-06: the board showed 1 at 19:28:25 and 4 thirty
+        seconds later. The signal showed 4 from 19:15. Compared with the
+        first track, this is a miss.
         """
         runs = load(
             _log(
@@ -164,10 +164,11 @@ class TestTheBoardRevisingItself:
     def test_head_start_is_measured_from_the_first_posting(
         self, tmp_path: Path
     ) -> None:
-        """A revision must not inflate the head start.
+        """A track change must not make the lead time longer.
 
-        The signal beat the board by the time to its *first* answer. Measuring
-        to the correction would credit the signal with the board's indecision.
+        The lead of the signal is the time to the board's *first* track. If
+        we measured to the corrected track, the board's change would add to
+        the signal's lead.
         """
         runs = load(
             _log(
@@ -183,7 +184,7 @@ class TestTheBoardRevisingItself:
     def test_corrections_are_counted_even_when_the_signal_was_silent(
         self, tmp_path: Path
     ) -> None:
-        """The count describes the board, so it does not depend on us."""
+        """The count describes the board, so it does not depend on the signal."""
         runs = load(
             _log(
                 tmp_path,
@@ -199,7 +200,7 @@ class TestHealing:
     def test_a_miss_the_feed_later_corrects_is_marked_healed(
         self, tmp_path: Path
     ) -> None:
-        """Train 3825 on 2026-10-09: signalled 7, re-sighted on 3, left from 3."""
+        """Train 3825 on 2026-10-09: signal showed 7, then 3, and it left from 3."""
         runs = load(
             _log(
                 tmp_path,
@@ -215,11 +216,11 @@ class TestHealing:
     def test_healing_is_judged_against_the_track_the_train_left_from(
         self, tmp_path: Path
     ) -> None:
-        """A revised posting must not change what counts as a correction.
+        """A changed board track must not change what counts as a correction.
 
-        Without this, grading healing against the board's *first* answer
-        reads identically on every run where the board never revised itself,
-        which is all but ten of them.
+        Without this test, if healing used the board's *first* track, the
+        result would be the same for all runs where the board did not change
+        its track. That is all runs but ten.
         """
         runs = load(
             _log(
@@ -239,7 +240,7 @@ class TestHealing:
     def test_a_correction_after_the_row_leaves_the_board_is_not_healing(
         self, tmp_path: Path
     ) -> None:
-        """Once the row is gone the client has nothing left to correct."""
+        """When the row is gone, the client has nothing to correct."""
         runs = load(
             _log(
                 tmp_path,
@@ -264,7 +265,7 @@ class TestHealing:
         assert not runs[0].healed
 
     def test_a_correct_signal_is_never_healed(self, tmp_path: Path) -> None:
-        """`healed` is only meaningful next to a miss, so it stays false."""
+        """`healed` has a meaning only for a miss, so it stays false."""
         runs = load(
             _log(
                 tmp_path,
@@ -281,7 +282,7 @@ class TestSummaries:
     def test_runs_of_one_train_on_two_days_do_not_collapse(
         self, tmp_path: Path
     ) -> None:
-        """A gap of hours is the next day's working, not a pause in this one."""
+        """A gap of hours is the next day's train, not a stop in this one."""
         runs = load(
             _log(
                 tmp_path,
@@ -305,7 +306,7 @@ class TestSummaries:
     def test_since_drops_older_days_before_they_are_grouped(
         self, tmp_path: Path
     ) -> None:
-        """The window is applied while reading, not after."""
+        """The time period is applied during the read, not after."""
         path = _log(
             tmp_path,
             _change(
@@ -326,13 +327,13 @@ class TestSummaries:
     def test_accuracy_and_coverage_are_none_rather_than_zero_when_empty(
         self,
     ) -> None:
-        """Nothing measured is not the same as nothing right."""
+        """No data is not the same as no correct answers."""
         summary = summarize([])
         assert summary.accuracy is None
         assert summary.coverage is None
 
     def test_a_truncated_line_does_not_lose_the_file(self, tmp_path: Path) -> None:
-        """The log is read while the collector is appending to it."""
+        """The script reads the log while the collector writes to it."""
         path = tmp_path / "raildata.jsonl"
         path.write_text(
             json.dumps(_change(_at(16, 46), circuit="JO-AJO13ATK"))
@@ -349,7 +350,7 @@ class TestSummaries:
 
 class TestReport:
     def test_the_section_names_the_scoring_choice(self, tmp_path: Path) -> None:
-        """A reader must be able to see which posting was scored against."""
+        """A reader must be able to see which board track was used for the score."""
         runs = load(
             _log(
                 tmp_path,
@@ -397,11 +398,12 @@ class TestRunBoundaries:
     def test_the_advancing_scheduled_time_does_not_split_a_run(
         self, tmp_path: Path
     ) -> None:
-        """`sched_dep` is the next stop's time and climbs all the way out.
+        """`sched_dep` is the time of the next stop, and it increases to the end.
 
-        Keying a run on it looked harmless -- only the fragment holding a
-        posting scores -- but it moved the later sightings into fragments of
-        their own, so a miss the feed corrected read as one it never did.
+        A run key on it seemed safe, because only the part that has a board
+        track is scored. But it put the later platform data into separate
+        parts. So a miss that the feed corrected looked like a miss that it
+        never corrected.
         """
         runs = load(
             _log(
@@ -423,7 +425,7 @@ class TestRunBoundaries:
     def test_a_departure_either_side_of_midnight_is_one_run(
         self, tmp_path: Path
     ) -> None:
-        """A date key would cut the late-evening trains in half."""
+        """A date key would cut the late evening trains into two parts."""
         runs = load(
             _log(
                 tmp_path,
@@ -450,7 +452,7 @@ class TestRunBoundaries:
     def test_the_scheduled_time_comes_from_the_posting_record(
         self, tmp_path: Path
     ) -> None:
-        """The train is at the terminal when the board first speaks."""
+        """The train is at the terminal when the board first shows a track."""
         runs = load(
             _log(
                 tmp_path,
@@ -470,11 +472,11 @@ class TestRunBoundaries:
 
 class TestTheDecoderIsTheShippedOne:
     def test_a_circuit_without_a_half_suffix_decodes(self, tmp_path: Path) -> None:
-        """The form the research copy of the decoder missed for a month.
+        """The format that the research copy of the decoder missed for a month.
 
-        `JO-AJO16TK` carries no `A`/`B` suffix. The shipped decoder learned
-        that in 2026.9.1; a scorer with its own copy did not, and measured a
-        decoder nobody was running.
+        `JO-AJO16TK` has no `A`/`B` suffix. The integration's decoder was
+        changed for this in 2026.9.1. A scorer with its own copy was not
+        changed, so it measured a decoder that nobody used.
         """
         runs = load(
             _log(
@@ -487,11 +489,12 @@ class TestTheDecoderIsTheShippedOne:
         assert runs[0].agreed
 
     def test_it_loads_without_home_assistant(self) -> None:
-        """The collector host runs this on plain stdlib Python.
+        """The collector computer runs this with a plain Python.
 
-        Importing the decoder through the package would run the integration's
-        `__init__` and need Home Assistant. If `circuits.py` ever grows such an
-        import, this fails here rather than on the host on a Monday morning.
+        An import of the decoder through the package would run the
+        integration's `__init__`, which needs Home Assistant. If someone adds
+        such an import to `circuits.py`, this test fails here, and not on the
+        computer on a Monday morning.
         """
         scripts = Path(__file__).resolve().parent.parent / "scripts"
         blocker = (

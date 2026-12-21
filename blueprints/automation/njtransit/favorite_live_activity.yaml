@@ -205,7 +205,7 @@ blueprint:
           step: 0.5
           mode: box
     follow_any_train:
-      name: Follow any train once your favourites have gone
+      name: Follow any train after your favorite trains have left
       description: >
         Optional. When there is no favorite train left to catch, use the next
         departure that goes to your destination.
@@ -457,16 +457,16 @@ variables:
     {%- elif states(presence) in nothing or state_attr(presence, 'latitude') is none -%}
     true
     {%- elif not zones -%}
-    {#- No zones, so fall back to plain distance from the station. `distance`
-        returns null if the entity has no position, which is the same
-        can-not-measure case the zone branch handles below. -#}
+    {#- No zones, so use the distance from the station. `distance` returns
+        null if the entity has no position. That is the same "cannot measure"
+        case that the zone branch below handles. -#}
     {%- set away = distance(presence, origin_lat | float(0), origin_lon | float(0)) -%}
     {{ away is none or away <= effective_radius | float(0) }}
     {%- else -%}
-    {#- `distance()` returns kilometres on metric installs and miles on US
-        installs, while a zone's `radius` is always in metres. One degree along
-        the equator is ~111 km or ~69 mi, so `> 90` tells the two apart without
-        assuming a unit system. -#}
+    {#- `distance()` returns kilometers on metric installations and miles on
+        US installations, but a zone's `radius` is always in meters. One
+        degree on the equator is ~111 km or ~69 mi, so `> 90` tells which unit
+        is used, with no other assumption. -#}
     {%- set m_per_unit = 1000 if distance(0, 0, 0, 1) > 90 else 1609.344 -%}
     {%- set ns = namespace(near=false, measured=false) -%}
     {%- for z in zones -%}
@@ -478,11 +478,12 @@ variables:
     {%- endif -%}
     {%- endif -%}
     {%- endfor -%}
-    {#- `not measured` is the fail-open case and it is not hypothetical: a
-        renamed or deleted zone makes `distance` return null for every entry,
-        and without this line that reads as "you are nowhere near any of them"
-        and silences the commute permanently. Measured-and-outside and
-        could-not-measure are different answers. -#}
+    {#- `not measured` is the case where the activity shows because the
+        location is not known. This occurs: if a zone is renamed or deleted,
+        `distance` returns null for all entries. Without this line, that
+        would mean "you are far from all of them", and the commute would
+        never show again. "Measured and outside" and "could not measure" are
+        different answers. -#}
     {{ ns.near or at_origin | bool(false) or not ns.measured }}
     {%- endif -%}
   # Windows use OR (one that is on is enough). Days use AND, because each one

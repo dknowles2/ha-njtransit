@@ -23,9 +23,9 @@ CAPTURED_AT = datetime(2026, 8, 3, 8, 20, tzinfo=TZ)
 
 
 def _transfers_only() -> dict[str, object]:
-    """The recorded day with every one-seat ride removed.
+    """The recorded day with all direct trains removed.
 
-    Stands in for a station pair with no direct service at any hour.
+    This is the same as a station pair with no direct train at any time.
     """
     payload = load_fixture("trip_planner_short_hills_to_ny")
     trips = payload["data"]["getTripPlannerSchedule"]
@@ -50,8 +50,8 @@ def at_capture_time_fixture(freezer: FrozenDateTimeFactory) -> None:
 def calendar_entity(hass: HomeAssistant) -> DepartureCalendar:
     """Return the calendar entity object itself.
 
-    async_get_events is not reachable through the state machine, so tests
-    that exercise ranges need the object.
+    You cannot call async_get_events through the state machine, so tests
+    of date ranges need the object.
     """
     component = hass.data["domain_entities"]["calendar"]
     entity = component[ENTITY]
@@ -60,7 +60,7 @@ def calendar_entity(hass: HomeAssistant) -> DepartureCalendar:
 
 
 class TestSetup:
-    """When a calendar exists at all."""
+    """When a calendar is made."""
 
     async def test_created_for_a_commute_with_a_destination(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -73,7 +73,7 @@ class TestSetup:
     async def test_not_created_without_a_destination(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """With no destination there is no journey to schedule."""
+        """With no destination, there is no trip to put in the calendar."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry(destination=None))
 
@@ -101,7 +101,7 @@ class TestEvents:
     async def test_arrival_is_the_event_end(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """End comes from the itinerary's end, not a parsed duration string."""
+        """The end comes from the end of the trip, not from a duration string."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
 
@@ -114,11 +114,11 @@ class TestEvents:
     async def test_transfer_itineraries_are_excluded(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """One-seat rides only.
+        """Only direct trains.
 
-        The recorded day offers train 411 changing at Summit and train 480
-        changing to PATH at Hoboken. Neither belongs on a board that cannot
-        say where you change or that you must.
+        The recorded day has train 411, with a change at Summit, and train
+        480, with a change to PATH at Hoboken. Neither must be on a board
+        that cannot tell you that you must change, or where.
         """
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
@@ -137,11 +137,11 @@ class TestEvents:
     async def test_transfers_return_when_nothing_runs_direct(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A pair with no one-seat ride still gets a board.
+        """A pair with no direct train still gets a board.
 
-        An empty calendar would read as "no trains" rather than "no direct
-        trains", so the filter fails open. This is also what keeps the
-        transfer-describing branch reachable.
+        An empty calendar would look like "no trains", not "no direct
+        trains". So if no direct train exists, the filter keeps all trains.
+        Because of this, the branch that describes changes can run.
         """
         install_api_mock(
             aioclient_mock, overrides={"TripPlannerSchedule": TRANSFERS_ONLY}
@@ -171,7 +171,7 @@ class TestEvents:
     async def test_uids_are_stable_and_unique(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Otherwise subscribers see every event vanish and return daily."""
+        """If not, subscribers see all events go away and come back each day."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
 
@@ -186,7 +186,7 @@ class TestEvents:
 
 
 class TestRealtimeOverlay:
-    """The one piece of realtime the timetable gets."""
+    """The only realtime data that the timetable gets."""
 
     async def test_cancellation_is_folded_into_the_summary(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -281,11 +281,10 @@ class TestRanges:
     async def test_a_month_view_returns_only_the_horizon(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A real, documented limitation rather than a bug.
+        """A real, documented limit, not a bug.
 
-        The planner returns three itineraries per call, so covering a month
-        would take roughly 700 requests. Only today and tomorrow are
-        resolved.
+        The planner gives three trips for each call, so a month would need
+        about 700 requests. The calendar gets only today and tomorrow.
         """
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
@@ -293,8 +292,8 @@ class TestRanges:
         events = await calendar_entity(hass).async_get_events(
             hass, CAPTURED_AT, CAPTURED_AT + timedelta(days=30)
         )
-        # CalendarEvent.start is date | datetime; ours are always the
-        # latter, since departures have a time.
+        # CalendarEvent.start is date | datetime. Ours is always a datetime,
+        # because departures have a time.
         starts = [event.start for event in events]
         assert all(isinstance(start, datetime) for start in starts)
         dates = {start.date() for start in starts if isinstance(start, datetime)}
@@ -315,7 +314,7 @@ class TestRanges:
 async def test_unresolved_schedule_is_an_empty_calendar(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A planner failure must not take the entity down with it."""
+    """When the planner fails, the entity must not fail too."""
     install_api_mock(
         aioclient_mock,
         {"TripPlannerSchedule": {"data": {"getTripPlannerSchedule": None}}},

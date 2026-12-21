@@ -134,21 +134,20 @@ views:
         {%- set rows = ['sensor.' ~ p ~ '_next_departure',
                         'sensor.' ~ p ~ '_departure_2',
                         'sensor.' ~ p ~ '_departure_3'] -%}
-        {#- Follow the favourite when it is on the board, otherwise the next
-            train out. A dashboard that says "nothing to show" for the twenty
-            hours a day you are not commuting is not worth opening. -#}
+        {#- Use the favorite train when it is on the board. If not, use the
+            next train. A dashboard that shows "nothing to show" for the twenty
+            hours a day when you do not commute is not useful. -#}
         {%- set tracking = states(fav) not in nothing -%}
-        {#- Falling back to "the next train out" has to mean the next train you
-            could actually board. A cancelled service is still on the board --
-            that is the point of it being there -- so taking row zero blindly
-            put a five-centimetre countdown to a train that was not running at
-            the top of the page, with the word Cancelled underneath it in
-            eight-point type. Observed during a line suspension, which is
-            exactly when someone reads this card hardest.
+        {#- "The next train" must mean the next train that you can take. A
+            cancelled train stays on the board, so that you can see it. So when
+            the card used the first row with no check, it showed a large
+            countdown to a train that did not run at the top of the page, with
+            the word Cancelled under it in very small text. We saw this during
+            a line suspension. That is when people look at this card most.
 
-            Your *favourite* is deliberately not filtered this way: if the
-            train you were going to catch is cancelled, that is the single most
-            important thing the card can tell you. -#}
+            Your *favorite* train is not filtered this way, on purpose: if the
+            train that you planned to take is cancelled, that is the most
+            important thing that the card can tell you. -#}
         {%- set pick = namespace(row=none) -%}
         {%- for row in rows if pick.row is none -%}
         {%- if states(row) not in nothing
@@ -170,9 +169,9 @@ views:
         {%- set mins = ((as_timestamp(t) - as_timestamp(now())) / 60) | round(0) | int -%}
         {%- set track = state_attr(s, 'track') -%}
         {%- set signaled = state_attr(s, 'signaled_track') -%}
-        {#- Other trains having tracks is what makes a missing one mean
-            something. Same test the integration uses before it will call a
-            track overdue. -#}
+        {#- A missing track is important only when other trains have tracks.
+            The integration uses the same check before it says that a track is
+            overdue. -#}
         {%- set posting = rows | map('state_attr', 'track') | select('string') | list | count > 0 -%}
         {%- set status = state_attr(s, 'status_text') -%}
         {%- set cancelled = state_attr(s, 'status') == 'cancelled' -%}
@@ -182,10 +181,11 @@ views:
 
         ## {{ as_timestamp(t) | timestamp_custom('%-I:%M %p') }} · Train {{ state_attr(s, 'train_id') }}
 
-        {# Pills, in the order a platform gets read: where, then how, then how
-           full. Nesting picks the colour -- see the header. This comment opens
-           without a dash on purpose: `{#-` would eat the blank line above it
-           and weld the first pill onto the end of the heading. -#}
+        {# Pills, in the order that people read them on a platform: where, then
+           the status, then how full. The Markdown around each pill sets its
+           color (see the header). This comment starts with no dash, on
+           purpose: `{#-` would remove the empty line above it and join the
+           first pill to the end of the heading. -#}
         {% if not cancelled -%}
         {%- if track %}`Track {{ track }}`
         {%- elif signaled %}`Track {{ signaled }} (likely)`
@@ -203,8 +203,8 @@ views:
         {%- if crowding == 'heavy' %} ~~`Busy`~~
         {%- elif crowding == 'moderate' %} *`Filling up`*{% endif %}
 
-        {#- Where to stand, and only when standing somewhere else would help.
-            "Front light · Middle light · Back light" is three facts and no
+        {#- Where to stand, and only when another place would be better.
+            "Front light · Middle light · Back light" gives three facts and no
             decision. -#}
         {%- set rank = {'light': 0, 'moderate': 1, 'heavy': 2} -%}
         {%- set ns = namespace(best=none, low=9, high=-1) -%}
@@ -218,8 +218,8 @@ views:
         *{{ ns.best | title }} cars are emptier*
         {%- endif -%}
 
-        {#- Stops away only follows the favourite, so it is only ever news
-            when we are following one. -#}
+        {#- Stops away follows only the favorite train, so it is useful only
+            when the card shows the favorite. -#}
         {%- if tracking -%}
         {%- set away = states(prog) -%}
         {%- if away not in nothing %}
@@ -231,8 +231,8 @@ views:
         {%- endif -%}
         {%- endif -%}
 
-        {#- Alerts that name this train by number, as opposed to the line-level
-            notices further down. -#}
+        {#- Alerts that name this train by number. The notices for the whole
+            line are lower on the card. -#}
         {%- for message in state_attr(s, 'alerts') or [] %}
 
         > {{ message }}
@@ -547,21 +547,20 @@ views:
         {%- set rows = ['sensor.' ~ p ~ '_next_departure',
                         'sensor.' ~ p ~ '_departure_2',
                         'sensor.' ~ p ~ '_departure_3'] -%}
-        {#- Follow the favourite when it is on the board, otherwise the next
-            train out. A dashboard that says "nothing to show" for the twenty
-            hours a day you are not commuting is not worth opening. -#}
+        {#- Use the favorite train when it is on the board. If not, use the
+            next train. A dashboard that shows "nothing to show" for the twenty
+            hours a day when you do not commute is not useful. -#}
         {%- set tracking = states(fav) not in nothing -%}
-        {#- Falling back to "the next train out" has to mean the next train you
-            could actually board. A cancelled service is still on the board --
-            that is the point of it being there -- so taking row zero blindly
-            put a five-centimetre countdown to a train that was not running at
-            the top of the page, with the word Cancelled underneath it in
-            eight-point type. Observed during a line suspension, which is
-            exactly when someone reads this card hardest.
+        {#- "The next train" must mean the next train that you can take. A
+            cancelled train stays on the board, so that you can see it. So when
+            the card used the first row with no check, it showed a large
+            countdown to a train that did not run at the top of the page, with
+            the word Cancelled under it in very small text. We saw this during
+            a line suspension. That is when people look at this card most.
 
-            Your *favourite* is deliberately not filtered this way: if the
-            train you were going to catch is cancelled, that is the single most
-            important thing the card can tell you. -#}
+            Your *favorite* train is not filtered this way, on purpose: if the
+            train that you planned to take is cancelled, that is the most
+            important thing that the card can tell you. -#}
         {%- set pick = namespace(row=none) -%}
         {%- for row in rows if pick.row is none -%}
         {%- if states(row) not in nothing
@@ -583,9 +582,9 @@ views:
         {%- set mins = ((as_timestamp(t) - as_timestamp(now())) / 60) | round(0) | int -%}
         {%- set track = state_attr(s, 'track') -%}
         {%- set signaled = state_attr(s, 'signaled_track') -%}
-        {#- Other trains having tracks is what makes a missing one mean
-            something. Same test the integration uses before it will call a
-            track overdue. -#}
+        {#- A missing track is important only when other trains have tracks.
+            The integration uses the same check before it says that a track is
+            overdue. -#}
         {%- set posting = rows | map('state_attr', 'track') | select('string') | list | count > 0 -%}
         {%- set status = state_attr(s, 'status_text') -%}
         {%- set cancelled = state_attr(s, 'status') == 'cancelled' -%}
@@ -595,10 +594,11 @@ views:
 
         ## {{ as_timestamp(t) | timestamp_custom('%-I:%M %p') }} · Train {{ state_attr(s, 'train_id') }}
 
-        {# Pills, in the order a platform gets read: where, then how, then how
-           full. Nesting picks the colour -- see the header. This comment opens
-           without a dash on purpose: `{#-` would eat the blank line above it
-           and weld the first pill onto the end of the heading. -#}
+        {# Pills, in the order that people read them on a platform: where, then
+           the status, then how full. The Markdown around each pill sets its
+           color (see the header). This comment starts with no dash, on
+           purpose: `{#-` would remove the empty line above it and join the
+           first pill to the end of the heading. -#}
         {% if not cancelled -%}
         {%- if track %}`Track {{ track }}`
         {%- elif signaled %}`Track {{ signaled }} (likely)`
@@ -616,8 +616,8 @@ views:
         {%- if crowding == 'heavy' %} ~~`Busy`~~
         {%- elif crowding == 'moderate' %} *`Filling up`*{% endif %}
 
-        {#- Where to stand, and only when standing somewhere else would help.
-            "Front light · Middle light · Back light" is three facts and no
+        {#- Where to stand, and only when another place would be better.
+            "Front light · Middle light · Back light" gives three facts and no
             decision. -#}
         {%- set rank = {'light': 0, 'moderate': 1, 'heavy': 2} -%}
         {%- set ns = namespace(best=none, low=9, high=-1) -%}
@@ -631,8 +631,8 @@ views:
         *{{ ns.best | title }} cars are emptier*
         {%- endif -%}
 
-        {#- Stops away only follows the favourite, so it is only ever news
-            when we are following one. -#}
+        {#- Stops away follows only the favorite train, so it is useful only
+            when the card shows the favorite. -#}
         {%- if tracking -%}
         {%- set away = states(prog) -%}
         {%- if away not in nothing %}
@@ -644,8 +644,8 @@ views:
         {%- endif -%}
         {%- endif -%}
 
-        {#- Alerts that name this train by number, as opposed to the line-level
-            notices further down. -#}
+        {#- Alerts that name this train by number. The notices for the whole
+            line are lower on the card. -#}
         {%- for message in state_attr(s, 'alerts') or [] %}
 
         > {{ message }}

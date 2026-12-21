@@ -1,9 +1,10 @@
-"""The merged disruption signal.
+"""The disruption sensor, which uses both feeds.
 
-The central test here is `test_fires_on_a_cancellation_absent_from_the_alert_feed`.
-Train 6320 was cancelled on the Short Hills board while the alert feed said
-nothing about it. If that stops firing, the integration has lost the thing it
-exists to do -- fix the code, not the test.
+The most important test here is
+`test_fires_on_a_cancellation_absent_from_the_alert_feed`. Train 6320 was
+cancelled on the Short Hills board, and the alert feed said nothing about it.
+If the sensor stops turning on for it, the integration no longer does its main
+job. Fix the code, not the test.
 """
 
 from __future__ import annotations
@@ -25,9 +26,9 @@ from .test_init import make_entry, setup_entry
 
 ENTITY = "binary_sensor.short_hills_station_to_new_york_penn_station_commute_disrupted"
 
-# The moment the disruption fixtures were captured. Board times are bare
-# wall-clock strings resolved against "now", so the clock has to be frozen or
-# every departure lands on the wrong day.
+# The time when the disruption fixtures were recorded. Board times are clock
+# times with no date, and the code adds the date from "now". So the clock must
+# be frozen. If not, all departures get the wrong day.
 CAPTURED_AT = datetime(2026, 8, 3, 8, 20, tzinfo=TZ)
 
 
@@ -38,7 +39,7 @@ def at_capture_time_fixture(freezer: FrozenDateTimeFactory) -> None:
 
 
 def board_with(items: list[dict[str, object]]) -> dict[str, object]:
-    """Return a departure-board payload containing exactly these rows."""
+    """Return a departure board payload with only these rows."""
     return {"data": {"getTrainDepartureScreens": {"items": items}}}
 
 
@@ -70,7 +71,7 @@ def no_alerts() -> dict[str, object]:
 
 
 def alert_saying(message: str) -> dict[str, object]:
-    """Return a system-status payload carrying one live incident."""
+    """Return a system status payload with one live incident."""
     return {
         "data": {
             "getSystemStatus": [
@@ -88,15 +89,15 @@ def alert_saying(message: str) -> dict[str, object]:
 
 
 class TestTheReasonThisExists:
-    """Cross-feed correlation."""
+    """Comparison of the two feeds."""
 
     async def test_fires_on_a_cancellation_absent_from_the_alert_feed(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Train 6320: cancelled on the board, unmentioned in alerts.
+        """Train 6320: cancelled on the board, and not in the alerts.
 
-        This is the exact case a system-status REST sensor misses, and it is
-        the reason this integration is not a template sensor.
+        A REST sensor on the system status does not find this case. It is
+        the reason that this integration is not a template sensor.
         """
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
@@ -110,7 +111,7 @@ class TestTheReasonThisExists:
     async def test_fires_on_an_alert_when_the_board_looks_fine(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The mirror case: alerts know something the board does not."""
+        """The opposite case: the alerts have data that the board does not."""
         install_api_mock(
             aioclient_mock,
             {
@@ -128,13 +129,13 @@ class TestTheReasonThisExists:
     async def test_matches_an_alert_that_writes_the_train_id_in_lower_case(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """An alert naming `a624` is about the board's `A624`.
+        """An alert that names `a624` is about the board's `A624`.
 
-        The extractor matches `train` case-insensitively but returns whatever
-        the prose wrote, so before the IDs were normalized this comparison
-        failed and the alert vanished -- no reason, no affected train, no
-        error. Only lines with lettered IDs can hit it, which is why every
-        numeric fixture in this suite passed straight through it.
+        The extractor matches `train` with no case, but returns the text as
+        the alert wrote it. Before the IDs were normalized, this comparison
+        failed and the alert was lost: no reason, no affected train, no
+        error. Only lines with letters in the IDs have this problem. That is
+        why all the fixtures with numbers in this suite passed.
         """
         install_api_mock(
             aioclient_mock,
@@ -154,12 +155,12 @@ class TestTheReasonThisExists:
     async def test_matches_an_alert_when_the_board_writes_the_id_in_lower_case(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The mirror case, and the reason both sides are normalized.
+        """The opposite case, and the reason that both sides are normalized.
 
-        Normalizing only the alert side would leave this failing. The board and
-        the alert feed are different upstream systems, and one casing mismatch
-        between them has already been found -- assuming the other direction is
-        safe would be an assumption, not a finding.
+        If only the alert side were normalized, this would still fail. The
+        board and the alert feed are different NJ Transit systems, and we
+        already found one case difference between them. We do not know that
+        the other direction is safe, so we do not assume it.
         """
         install_api_mock(
             aioclient_mock,
@@ -201,7 +202,7 @@ class TestDelayThreshold:
     async def test_fires_at_the_threshold(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Scheduled 8:30, counting down 20 minutes from 8:20 -> 10 late."""
+        """Scheduled 8:30, a countdown of 20 minutes at 8:20 -> 10 late."""
         install_api_mock(
             aioclient_mock,
             {
@@ -240,7 +241,7 @@ class TestDelayThreshold:
     async def test_unknown_delay_is_not_a_disruption(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """No realtime data yet is not evidence of a problem."""
+        """No realtime data yet does not show a problem."""
         install_api_mock(
             aioclient_mock,
             {
@@ -262,7 +263,7 @@ class TestLookahead:
     async def test_ignores_departures_beyond_the_window(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A cancellation three hours out is not the next 90 minutes' problem."""
+        """A cancellation in three hours is not a problem for the next 90 minutes."""
         install_api_mock(
             aioclient_mock,
             {
@@ -306,7 +307,7 @@ class TestAdvisories:
     async def test_planned_advisories_do_not_trip_it(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Weekend track work should not read as "leave now"."""
+        """Weekend track work must not look like "leave now"."""
         advisory = {
             "abbreviation": "MNE",
             "message": "Morris & Essex Lines: Possible Delays train 9999",
@@ -333,7 +334,7 @@ class TestAdvisories:
 async def test_reasons_are_readable(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Reasons end up in notifications, so they must read as English."""
+    """Reasons go into notifications, so they must be correct English."""
     install_api_mock(
         aioclient_mock,
         {
@@ -354,7 +355,7 @@ async def test_reasons_are_readable(
 async def test_each_train_is_reported_once(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A train both cancelled and alerted must not be listed twice."""
+    """A train that is cancelled and in an alert must not be in the list two times."""
     alerts = load_fixture("system_status_disruption")
     install_api_mock(
         aioclient_mock,

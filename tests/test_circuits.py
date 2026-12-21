@@ -26,11 +26,12 @@ class TestPenn:
             # The A-series, two digits then one more.
             ("AA-A190TK", "3"),
             ("AA-A150TK", "7"),
-            # Recorded beside the board: train 3889 posted on 3, standing here.
+            # Recorded with the board: train 3889 shown on track 3, and here.
             ("aa-a190tk", "3"),
-            # Platform 1's set is reported on a route indication, not on
-            # AA-A210TK: 1,079 of 1,094 departures standing here at the
-            # board's first posting left from 1 (#130).
+            # The cars of a platform 1 train are reported on a route
+            # indication, not on AA-A210TK: 1,079 of 1,094 departures that
+            # were here when the board first showed a track left from 1
+            # (#130).
             ("AA-145R", "1"),
             ("aa-145r", "1"),
         ],
@@ -41,18 +42,20 @@ class TestPenn:
     @pytest.mark.parametrize(
         "circuit",
         [
-            # Route and points indications a train sits on at a signal.
+            # Route and switch indications where a train stops at a signal.
             "JO-AJO13AR",
             "JO-AJO13AP",
             "JO-AJO13AUP",
             "AA-A190DP",
-            # The routes a set from platform 1 crosses on its way out: it
-            # has left the platform, so these must not decode to 1.
+            # The routes that a train from platform 1 goes across when it
+            # leaves. It is no longer on the platform, so these must not
+            # decode to 1.
             "AA-143R",
             "AA-139R",
             "AA-125R",
             "AA-125DN",
-            # Track circuits that are not platforms: the throat and beyond.
+            # Track circuits that are not platforms: the switches outside the
+            # station and the track after them.
             "AA-A2TK",
             "AA-062TK",
             "AA-1552TK",
@@ -70,7 +73,7 @@ class TestPenn:
 
 
 class TestOtherStations:
-    """A station with no decoder answers nothing, never something wrong."""
+    """A station with no decoder gives no answer, never a wrong answer."""
 
     def test_unknown_station_decodes_nothing(self) -> None:
         assert decode_platform("RT", "AA-A190TK") is None

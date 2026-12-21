@@ -38,10 +38,10 @@ SERVICE_DATE = date(2026, 8, 4)
 async def client_for_fixture() -> AsyncIterator[
     Callable[[AiohttpClientMocker], NJTransitClient]
 ]:
-    """Return a factory for clients backed by a mocked session.
+    """Return a factory that makes clients with a mock session.
 
-    Sessions are closed on teardown; leaking them makes aiohttp complain
-    loudly enough to bury real failures.
+    Sessions are closed at teardown. If they stay open, aiohttp writes many
+    warnings, and you cannot see real failures.
     """
     sessions = []
 
@@ -83,10 +83,10 @@ class TestExecute:
     async def test_waf_rejection_is_not_a_graphql_error(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
     ) -> None:
-        """The WAF answers in its own shape, before GraphQL sees anything.
+        """The WAF gives its own response format, before GraphQL gets the request.
 
-        It has no `data` key at all, so it must not be mistaken for a
-        successful response with a null payload.
+        It has no `data` key, so the code must not read it as a successful
+        response with null data.
         """
         mocker = AiohttpClientMocker()
         mocker.post(
@@ -100,7 +100,7 @@ class TestExecute:
     async def test_graphql_errors_nested_under_data(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
     ) -> None:
-        """Application-level failures nest their errors inside `data`."""
+        """Application failures put their errors inside `data`."""
         mocker = AiohttpClientMocker()
         mocker.post(
             ENDPOINT,
@@ -119,7 +119,7 @@ class TestExecute:
     async def test_graphql_errors_at_the_top_level(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
     ) -> None:
-        """Validation failures put errors beside `data`, not inside it."""
+        """Validation failures put errors next to `data`, not inside it."""
         mocker = AiohttpClientMocker()
         mocker.post(
             ENDPOINT,
@@ -135,7 +135,7 @@ class TestExecute:
     async def test_null_payload_is_not_found(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
     ) -> None:
-        """An unrecognized station returns null rather than erroring."""
+        """An unknown station gives null, not an error."""
         mocker = AiohttpClientMocker()
         mocker.post(ENDPOINT, json={"data": {"getTrainDepartureScreens": None}})
         with pytest.raises(NJTransitNotFoundError):
@@ -167,7 +167,7 @@ class TestExecute:
 
 
 class TestEndpoints:
-    """Each public call, against the recorded capture."""
+    """Each public call, with the recorded data."""
 
     async def test_system_status(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
@@ -196,11 +196,11 @@ class TestEndpoints:
 
 
 class FakePlanner:
-    """Serves planner pages from an observed service day.
+    """Serves planner pages from a real service day.
 
-    Mimics the endpoint's one hard constraint: **exactly three itineraries per
-    call**, starting from the requested time. That is what forces the paging
-    loop to exist at all.
+    It copies the most important limit of the endpoint: **exactly three trips
+    for each call**, from the requested time. This limit is the reason that
+    the paging loop exists.
     """
 
     PAGE_SIZE = 3
@@ -241,7 +241,7 @@ class FakePlanner:
                                     + timedelta(minutes=39)
                                 ).strftime(PLANNER_TIME_FORMAT),
                             },
-                            # The sentinel leg the planner appends.
+                            # The extra leg that the planner adds at the end.
                             {
                                 "block": None,
                                 "route": "MNE",
@@ -259,7 +259,7 @@ class FakePlanner:
         }
 
     def install(self, mocker: AiohttpClientMocker) -> None:
-        """Wire this planner into a mocked session."""
+        """Connect this planner to a mock session."""
 
         async def respond(
             method: str, url: URL, data: dict[str, Any]
@@ -278,7 +278,7 @@ class FakePlanner:
 
 @pytest.fixture(name="observed_day")
 def observed_day_fixture() -> list[dict[str, Any]]:
-    """Return the observed Short Hills -> NY Penn service day."""
+    """Return the real Short Hills -> NY Penn service day."""
     return load_fixture("planner_day_short_hills_to_ny")["trips"]
 
 
@@ -286,14 +286,13 @@ class TestScheduledTrips:
     """The paging loop."""
 
     def test_travel_mode_deliberately_diverges_from_the_site(self) -> None:
-        """Commuter rail only, not the site's every-mode default.
+        """Only commuter rail, not the site's default of all modes.
 
-        Pinned because it looks like an oversight: every other value in
-        TRIP_PLANNER_DEFAULTS is copied verbatim from njtransit.com. Since
-        RouteCoordinator keeps only one-seat rides, every itinerary the other
-        modes buy is discarded on arrival -- and with three itineraries per
-        call, each one costs a slot a direct train could have had. See
-        SPEC 2.5.
+        This test exists because the value looks like a mistake: all other
+        values in TRIP_PLANNER_DEFAULTS are exact copies from njtransit.com.
+        RouteCoordinator keeps only direct trains, so it removes all trips
+        that the other modes give. Each call gives three trips, so each of
+        those trips takes the place of a direct train. See SPEC §2.5.
         """
         assert queries.TRIP_PLANNER_DEFAULTS["travelMode"] == "C"
         assert queries.TRAVEL_MODE_SITE_DEFAULT == "BCTLXR"
@@ -305,10 +304,9 @@ class TestScheduledTrips:
     ) -> None:
         """51 trains, not 4.
 
-        A single planner call returns three itineraries -- four distinct
-        trains for this pair. The real service day has 51. This number is the
-        regression guard for a bug the spec itself had before it was caught;
-        see SPEC 2.6.
+        One planner call gives three trips, which are four different trains
+        for this pair. The real service day has 51. This number guards
+        against a bug that the spec had before we found it. See SPEC §2.6.
         """
         mocker = AiohttpClientMocker()
         planner = FakePlanner(observed_day)
@@ -350,9 +348,10 @@ class TestScheduledTrips:
     async def test_survives_a_window_that_never_advances(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
     ) -> None:
-        """Three itineraries sharing a departure time must not loop forever.
+        """Three trips with the same departure time must not cause an endless loop.
 
-        Without the nudge the cursor would never move past them.
+        Without the small time increase, the cursor would never move past
+        them.
         """
         stuck = [
             {
@@ -388,7 +387,7 @@ class TestScheduledTrips:
         client_for: Callable[[AiohttpClientMocker], NJTransitClient],
         observed_day: list[dict[str, Any]],
     ) -> None:
-        """The last page returning nothing is how the loop normally ends."""
+        """The loop usually ends when the last page gives nothing."""
         mocker = AiohttpClientMocker()
         FakePlanner(observed_day[:5]).install(mocker)
         trips = await client_for(mocker).scheduled_trips(
@@ -401,7 +400,7 @@ class TestScheduledTrips:
         client_for: Callable[[AiohttpClientMocker], NJTransitClient],
         observed_day: list[dict[str, Any]],
     ) -> None:
-        """An ISO date returns HTTP 500; the planner wants MM/DD/YYYY."""
+        """An ISO date gives HTTP 500. The planner needs MM/DD/YYYY."""
         mocker = AiohttpClientMocker()
         planner = FakePlanner(observed_day[:3])
         planner.install(mocker)
@@ -414,11 +413,11 @@ class TestScheduledTrips:
 
 
 class TestPagingLimits:
-    """The two ways a service day comes back incomplete.
+    """The two ways in which a service day can be incomplete.
 
-    Both keep whatever was collected rather than discarding it. The train set
-    is a filter, and `usable_departures` unions it with label matching, so a
-    partial filter degrades gracefully while an empty one does not.
+    Both keep the data that was collected, and do not remove it. The train
+    set is a filter, and `usable_departures` also matches by label. So a
+    filter with part of the data still works, but an empty filter does not.
     """
 
     async def test_stops_at_the_iteration_cap(
@@ -426,9 +425,9 @@ class TestPagingLimits:
         client_for: Callable[[AiohttpClientMocker], NJTransitClient],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """A dense enough timetable would page all day without the cap."""
-        # One departure a minute: each page advances the cursor by ~3 minutes,
-        # so the day would take hundreds of requests.
+        """Without the limit, a timetable with many trains would page all day."""
+        # One departure each minute: each page moves the cursor about 3
+        # minutes, so the day would need hundreds of requests.
         dense = [
             {
                 "train_id": f"D{n}",
@@ -458,7 +457,7 @@ class TestPagingLimits:
         observed_day: list[dict[str, Any]],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """Losing the network partway through must not lose the morning."""
+        """If the network fails during the day, the morning data must stay."""
         planner = FakePlanner(observed_day)
         fail_after = 3
 
@@ -490,7 +489,7 @@ class TestPagingLimits:
     async def test_an_immediate_failure_still_raises(
         self, client_for: Callable[[AiohttpClientMocker], NJTransitClient]
     ) -> None:
-        """With nothing collected there is no partial day worth keeping."""
+        """If nothing was collected, there is no part of a day to keep."""
         mocker = AiohttpClientMocker()
         mocker.post(ENDPOINT, exc=TimeoutError())
 
@@ -501,7 +500,7 @@ class TestPagingLimits:
 
 
 class TestResponseGuards:
-    """Response-size bounds and malformed GraphQL error shapes."""
+    """Response size limits, and GraphQL errors with a wrong format."""
 
     async def test_oversized_response_raises_connection_error(
         self,

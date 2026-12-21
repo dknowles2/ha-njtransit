@@ -1,10 +1,10 @@
 """Setup, teardown, and coordinator sharing.
 
-The reference counting here is the subtlest thing in the integration: two
-commutes out of the same station must share one board poll, and unloading
-either must not take the board away from the other. Both directions are
-tested, because getting one wrong leaks and the other silently breaks the
-surviving entry.
+The reference counting here is the most difficult part of the integration. Two
+commutes from the same station must share one board poll, and if you unload one
+of them, the other must keep the board. Both directions are tested. An error
+in one direction leaves a coordinator that polls for nothing. An error in the
+other breaks the entry that stays, with no message.
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def make_entry(
 
 
 async def setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Add and set up a config entry."""
+    """Add a config entry and set it up."""
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -102,10 +102,10 @@ class TestSetup:
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
     ) -> None:
-        """The removed recorder's file does not outlive it.
+        """The file of the removed recorder is removed too.
 
-        It was the largest thing the integration ever wrote -- 30 days of
-        every board, per station -- and nothing reads it any more.
+        It was the largest file that the integration ever wrote (30 days of
+        all boards, for each station), and nothing reads it now.
         """
         hass_storage["njtransit.track_history"] = {
             "version": 1,
@@ -123,7 +123,7 @@ class TestSetup:
         aioclient_mock: AiohttpClientMocker,
         hass_storage: dict[str, Any],
     ) -> None:
-        """A fresh install, or every start after the first, has no file."""
+        """A new installation, or each start after the first, has no file."""
         assert "njtransit.track_history" not in hass_storage
         install_api_mock(aioclient_mock)
         entry = make_entry()
@@ -141,14 +141,13 @@ class TestSetup:
 
         route = entry.runtime_data.route.data
         assert route is not None
-        # The specific set, not merely a non-empty one. "Some trains resolved"
-        # passes against a filter that resolved the wrong trains, which is the
-        # failure this exists to catch.
-        # The exact set, not merely a non-empty one. The capture offers three
-        # itineraries and only one is a one-seat ride: 411 changes to 6628 at
-        # Summit, and 480 continues by bus. `assert route.train_ids` passed
-        # whether the direct-only filter (SPEC 2.7) kept one train or all
-        # four, so it could not tell the feature was working.
+        # Check the exact set, not only that it is not empty. "Some trains were
+        # found" passes when the filter found the wrong trains, and this test
+        # must find that failure. The data has three trips, and only one is a
+        # direct train: 411 changes to 6628 at Summit, and 480 continues by
+        # bus. `assert route.train_ids` passed when the direct-only filter
+        # (SPEC §2.7) kept one train and also when it kept all four, so it
+        # could not show that the filter worked.
         assert route.train_ids == frozenset({"6328"})
         assert route.complete
 
@@ -166,7 +165,7 @@ class TestSetup:
     async def test_unreachable_endpoint_retries_setup(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A transport failure is retryable, so setup must not be final."""
+        """Setup can try again after a transport failure, so it must not fail finally."""
         install_api_mock(aioclient_mock, {"SystemStatus": TimeoutError()})
         entry = make_entry()
         await setup_entry(hass, entry)
@@ -175,7 +174,7 @@ class TestSetup:
 
 
 class TestIntervals:
-    """Poll cadence."""
+    """Poll interval."""
 
     async def test_options_drive_the_interval(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -191,7 +190,7 @@ class TestIntervals:
     async def test_interval_is_floored_at_the_vendor_cadence(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Responses carry a 30s cache hint; polling faster gains nothing."""
+        """Responses have a 30s cache time. A faster poll gets no new data."""
         install_api_mock(aioclient_mock)
         entry = make_entry(options={CONF_DEPARTURE_INTERVAL: 1})
         await setup_entry(hass, entry)
@@ -207,7 +206,7 @@ class TestCoordinatorSharing:
     async def test_two_commutes_from_one_origin_share_a_board(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Otherwise Short Hills gets polled twice for no benefit."""
+        """If not, Short Hills is polled two times for no reason."""
         install_api_mock(aioclient_mock)
         to_ny = make_entry()
         to_hoboken = make_entry(destination=HOBOKEN, destination_id="HB")
@@ -226,16 +225,17 @@ class TestCoordinatorSharing:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """The shared coordinators must outlive whichever entry created them.
+        """The shared coordinators must stay after the entry that made them goes.
 
-        Home Assistant binds a coordinator to the entry being set up and
-        shuts it down on that entry's unload. The first commute through
-        setup builds the alert feed, the reference data and its own board
-        for everyone; reloading it -- an options change, a reconfigure --
-        therefore silently stopped polling for every other commute, whose
-        sensors went unavailable while their entries still read as loaded.
-        Seen live: one commute reconfigured to another source at night, the
-        other commute dead until the next morning's reload.
+        Home Assistant connects a coordinator to the entry that is being set
+        up, and stops it when that entry unloads. The first commute that is
+        set up makes the alert feed, the reference data and its own board for
+        all commutes. So a reload of it (an options change, a reconfigure)
+        stopped the polls for all other commutes, with no message. Their
+        sensors became unavailable, but their entries still showed as loaded.
+        We saw this live: one commute changed to the other source at night,
+        and the other commute did not work until the reload the next
+        morning.
         """
         called = install_api_mock(aioclient_mock)
         first = make_entry()
@@ -249,10 +249,10 @@ class TestCoordinatorSharing:
         assert await hass.config_entries.async_reload(first.entry_id)
         await hass.async_block_till_done()
 
-        # The survivor's coordinators are the same objects, and still poll:
-        # the board and the alert feed specifically, not merely something.
-        # A per-entry coordinator polling on its own would make a bare
-        # request count go up while the shared ones sat dead.
+        # The remaining entry's coordinators are the same objects, and they
+        # still poll. Check the board and the alert feed, not only some
+        # request. A coordinator for one entry that polls alone would make a
+        # simple request count increase while the shared ones are stopped.
         assert second.runtime_data.board is board
         assert second.runtime_data.status is status
         boards = called.count("TrainDepartureScreens")
@@ -275,7 +275,7 @@ class TestCoordinatorSharing:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """Unbound from any entry, the store has to stop them itself."""
+        """They are not connected to an entry, so the store must stop them."""
         called = install_api_mock(aioclient_mock)
         entry = make_entry()
         await setup_entry(hass, entry)
@@ -296,26 +296,25 @@ class TestCoordinatorSharing:
         aioclient_mock: AiohttpClientMocker,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Home Assistant sets a domain's entries up in parallel.
+        """Home Assistant sets up the entries of a domain at the same time.
 
-        Every other test here sets them up one after another, which is why
-        this went unnoticed: building the shared store awaits several times,
-        so raced, both entries see no store, both build one, and the second
-        assignment wins -- leaving the loser holding an orphan.
+        All other tests here set them up one after the other. That is why
+        nobody saw this: the code that makes the shared store awaits many
+        times. So when both run at the same time, both entries find no store,
+        both make one, and the second one is kept. The first entry then has
+        a store that nothing else uses.
 
-        The damage is not theoretical. It means duplicate polling of the
-        system-wide alert feed and no board sharing between commutes out of
-        one station.
+        This is a real problem. It causes two polls of the system alert feed,
+        and commutes from one station do not share a board.
         """
         install_api_mock(aioclient_mock)
 
-        # The mocked transport resolves without ever suspending, so a plain
-        # gather runs each setup start to finish and the race cannot happen.
-        # Real setup awaits the network here. Forcing one yield inside the
-        # critical section is what makes this test able to fail at all --
-        # without it, it passes with the lock removed. The first refresh of
-        # the shared coordinators is inside that section, and is exactly where
-        # real setup waits on the network.
+        # The mock transport never suspends, so a plain gather runs all of each
+        # setup, and the race cannot occur. Real setup waits for the network
+        # here. This test can fail only because it forces one yield inside the
+        # critical section. Without it, the test passes when the lock is
+        # removed. The first refresh of the shared coordinators is inside that
+        # section, and that is where real setup waits for the network.
         original = NJTransitCoordinator.async_first_refresh
 
         async def slow_refresh(self: NJTransitCoordinator[Any]) -> None:
@@ -331,20 +330,20 @@ class TestCoordinatorSharing:
             destination=SHORT_HILLS,
             destination_id="RT",
         )
-        # The module's own setup is called directly, rather than driven
-        # through `hass.config_entries.async_setup`. Two concurrent calls into
-        # that race Home Assistant's entry state machine and raise
-        # OperationNotAllowed depending on scheduling -- a flake that says
-        # nothing about the code under test. Platform forwarding is stubbed for
-        # the same reason: the store is what this is about.
+        # The test calls the module's setup directly, not through
+        # `hass.config_entries.async_setup`. Two calls to that at the same time
+        # conflict in Home Assistant's entry state machine, and can raise
+        # OperationNotAllowed, depending on the order of tasks. That failure
+        # tells nothing about the code that we test. Platform forwarding is
+        # replaced for the same reason: this test is about the store.
         outbound.add_to_hass(hass)
         inbound.add_to_hass(hass)
 
-        # Setup serves the Lovelace card, so it needs what the manifest
-        # declares. Calling the module directly skips the dependency
-        # machinery that would otherwise have set these up -- and registering
-        # the card is itself raced here, which is the point: the second entry
-        # through must not try to claim the same static path.
+        # Setup serves the Lovelace card, so it needs the dependencies in the
+        # manifest. A direct call to the module skips the code that would set
+        # them up. The card registration also runs at the same time here, on
+        # purpose: the second entry must not try to register the same static
+        # path.
         assert await async_setup_component(hass, "frontend", {})
 
         async def no_platforms(*args: Any, **kwargs: Any) -> None:
@@ -354,15 +353,14 @@ class TestCoordinatorSharing:
             hass.config_entries, "async_forward_entry_setups", no_platforms
         )
 
-        # `async_config_entry_first_refresh` reads the entry from a
-        # ContextVar that `hass.config_entries.async_setup` would normally
-        # set. Each gathered coroutine runs as its own task with its own copy
-        # of the context, so setting it here is per-entry, not shared.
+        # `async_config_entry_first_refresh` reads the entry from a ContextVar
+        # that `hass.config_entries.async_setup` usually sets. Each coroutine
+        # in the gather runs as a separate task with its own copy of the
+        # context, so this value is for each entry, not shared.
         async def setup(entry: MockConfigEntry) -> bool:
             current_entry.set(entry)
-            # `async_config_entry_first_refresh` refuses to run outside this
-            # state, which `hass.config_entries.async_setup` would normally
-            # have set on the way in.
+            # `async_config_entry_first_refresh` runs only in this state.
+            # `hass.config_entries.async_setup` usually sets it.
             entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
             return await njtransit_setup_entry(hass, entry)
 
@@ -371,7 +369,7 @@ class TestCoordinatorSharing:
         assert outbound.runtime_data.status is inbound.runtime_data.status
         assert outbound.runtime_data.static is inbound.runtime_data.static
 
-        # Nothing unloaded these, so their refresh timers outlive the test.
+        # Nothing unloaded these, so their refresh timers continue after the test.
         store = store_for(hass)
         assert store is not None
         shared: list[DataUpdateCoordinator[Any]] = [
@@ -408,7 +406,7 @@ class TestCoordinatorSharing:
     async def test_status_feed_is_shared(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The alert feed is system-wide, not per-station."""
+        """The alert feed is for the whole system, not for each station."""
         install_api_mock(aioclient_mock)
         first = make_entry()
         second = make_entry(
@@ -423,7 +421,7 @@ class TestCoordinatorSharing:
     async def test_unloading_one_keeps_the_shared_board_alive(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The bug this whole mechanism exists to prevent."""
+        """The bug that this code exists to prevent."""
         install_api_mock(aioclient_mock)
         to_ny = make_entry()
         to_hoboken = make_entry(destination=HOBOKEN, destination_id="HB")
@@ -441,7 +439,7 @@ class TestCoordinatorSharing:
     async def test_unloading_the_last_entry_tears_everything_down(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The other direction: nothing may be left polling."""
+        """The other direction: nothing must continue to poll."""
         install_api_mock(aioclient_mock)
         to_ny = make_entry()
         to_hoboken = make_entry(destination=HOBOKEN, destination_id="HB")
@@ -457,7 +455,7 @@ class TestCoordinatorSharing:
     async def test_unload_and_set_up_again(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A reload must not leave a half-released store behind."""
+        """A reload must not leave a store that is only partly released."""
         install_api_mock(aioclient_mock)
         entry = make_entry()
         await setup_entry(hass, entry)
@@ -474,12 +472,12 @@ class TestCoordinatorSharing:
 
 
 class TestRouteDegradation:
-    """The destination filter fails soft."""
+    """When the destination filter fails, the integration continues."""
 
     async def test_planner_failure_does_not_block_setup(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Losing the better filter beats losing the departures entirely."""
+        """It is better to lose the better filter than to lose all departures."""
         install_api_mock(
             aioclient_mock,
             {"TripPlannerSchedule": {"data": {"getTripPlannerSchedule": None}}},
@@ -500,7 +498,7 @@ async def test_unload_is_clean(
     aioclient_mock: AiohttpClientMocker,
     destination: str | None,
 ) -> None:
-    """Unloading succeeds whether or not a destination was configured."""
+    """Unload works with a destination and with no destination."""
     install_api_mock(aioclient_mock)
     entry = make_entry(destination=destination)
     await setup_entry(hass, entry)
@@ -511,16 +509,16 @@ async def test_unload_is_clean(
 
 
 class TestOptionReloads:
-    """Which option changes tear the entry down, and which do not."""
+    """Which option changes reload the entry, and which do not."""
 
     async def test_changing_favorites_does_not_reload(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Entities read favourites live, so a reload buys nothing.
+        """Entities read favorites each time, so a reload gives nothing.
 
-        Reloading re-pages the trip planner and blanks every entity on the
-        way through, which is a lot of disruption for an option no
-        coordinator depends on.
+        A reload gets all the trip planner pages again, and makes all
+        entities empty for a short time. That is a large change for an option
+        that no coordinator uses.
         """
         install_api_mock(aioclient_mock)
         entry = make_entry()
@@ -537,13 +535,13 @@ class TestOptionReloads:
         )
         await hass.async_block_till_done()
 
-        # Same runtime object means the entry was never torn down.
+        # The same runtime object means that the entry was never unloaded.
         assert entry.runtime_data is before
         after = hass.states.get(
             "sensor.short_hills_station_to_new_york_penn_station_next_departure"
         )
         assert after is not None and after.state == sensor.state
-        # And the new value took effect anyway.
+        # And the new value is used.
         favorite = hass.states.get(
             "sensor.short_hills_station_to_new_york_penn_station_next_favorite"
         )
@@ -553,7 +551,7 @@ class TestOptionReloads:
     async def test_changing_departure_count_does_reload(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """This one changes how many entities exist, so it must."""
+        """This one changes the number of entities, so it must reload."""
         install_api_mock(aioclient_mock)
         entry = make_entry()
         await setup_entry(hass, entry)
@@ -578,12 +576,12 @@ async def test_the_progress_coordinator_follows_a_favorite(
     aioclient_mock: AiohttpClientMocker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """`pick_favorite` finding one, which nothing exercised before.
+    """`pick_favorite` finds one. No test did this before.
 
-    It gates on the lookahead window, so against a morning capture and a real
-    clock every departure has rolled to tomorrow and it returns None on the
-    first comparison -- passing, while never reaching the branch that matters.
-    Pinning the clock to the capture is what makes the success path reachable.
+    It uses only the lookahead window. With morning data and a real clock,
+    all departures move to tomorrow, and it returns None at the first
+    comparison. The test passed, but never ran the important branch. With
+    the clock at the recording time, the success path can run.
     """
     freezer.move_to(datetime(2026, 8, 3, 8, 20, tzinfo=TZ))
     install_api_mock(aioclient_mock)
@@ -592,19 +590,19 @@ async def test_the_progress_coordinator_follows_a_favorite(
 
     run = entry.runtime_data.progress.data
     assert run is not None
-    # Which train it followed, not merely that it followed one. The board's
-    # soonest departure is not 6624, so "something was followed" would pass
-    # against a picker that ignored favourites entirely.
+    # Check which train it followed, not only that it followed one. The
+    # board's first departure is not 6624, so "it followed a train" would
+    # pass for a picker that ignored favorites.
     assert run.train_id == "6624"
 
 
 async def test_the_origin_coordinates_reach_the_favourite_sensor(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """An automation cannot ask "am I near the station" without them.
+    """Without them, an automation cannot ask "am I near the station".
 
-    They ride on the favourite sensor because that is the entity an automation
-    is pointed at, alongside `favorites`, which is on it for the same reason.
+    They are on the favorite sensor, because automations use that entity.
+    `favorites` is on it for the same reason.
     """
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
@@ -620,12 +618,12 @@ async def test_the_origin_coordinates_reach_the_favourite_sensor(
 async def test_setup_survives_the_coordinate_lookup_failing(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Proximity is a convenience laid on a working commute.
+    """Distance data is an extra on a commute that works.
 
-    The attributes are absent rather than zeroed: `0, 0` is a real place in
-    the Atlantic, and a distance measured against it would be silently
-    enormous -- which reads as "you are never near the station" rather than as
-    "this is not known", and would suppress every notification for good.
+    The attributes are absent, not zero. `0, 0` is a real place in the
+    Atlantic, and a distance from it would be very large, with no warning.
+    That would mean "you are never near the station", not "this is not
+    known", and it would stop all notifications.
     """
     install_api_mock(aioclient_mock, {"TripPlannerAlternates": TimeoutError()})
     entry = make_entry()
@@ -644,13 +642,13 @@ async def test_the_train_you_boarded_is_not_swapped_for_the_next_one(
     aioclient_mock: AiohttpClientMocker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Once it has left, the board can no longer vouch for it.
+    """After the train leaves, the board does not show it.
 
-    A departed train is dropped from the departure board entirely, so a
-    chooser that re-reads the board every poll finds nothing to follow -- and
-    the journey it stops describing is the one actually being taken. The
-    recorded run has Short Hills behind the train and New York Penn ahead,
-    which is exactly the window this has to cover.
+    The departure board removes a train when it leaves. So a chooser that
+    reads the board again at each poll finds nothing to follow, and it stops
+    at the trip that someone is on. In the recorded run, the train has passed
+    Short Hills and New York Penn is ahead. This is the period that this code
+    must cover.
     """
     freezer.move_to(datetime(2026, 8, 3, 8, 20, tzinfo=TZ))
     install_api_mock(aioclient_mock)
@@ -658,7 +656,7 @@ async def test_the_train_you_boarded_is_not_swapped_for_the_next_one(
     await setup_entry(hass, entry)
     assert entry.runtime_data.progress.data is not None
 
-    # Past the lookahead window, so nothing on the board would be picked now.
+    # After the lookahead window, so the picker would select nothing on the board now.
     freezer.move_to(datetime(2026, 8, 3, 9, 0, tzinfo=TZ))
     await entry.runtime_data.progress.async_refresh()
 
@@ -672,21 +670,20 @@ async def test_following_stops_well_after_the_train_should_have_arrived(
     aioclient_mock: AiohttpClientMocker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """A feed that stops advancing must not pin the tracker forever.
+    """A feed that stops changing must not keep the tracker forever.
 
-    Nothing else ends the follow: the destination only falls behind the train
-    when the stop list says so, and a stalled list never says so. Without a
-    bound that is a request a minute for a journey that ended hours ago.
+    Nothing else ends the follow: the train passes the destination only when
+    the stop list says so, and a list that stopped never says so. With no
+    limit, that is one request each minute for a trip that ended hours ago.
 
-    The bound is measured from when following began rather than against the
-    train's scheduled arrival, and that is not a stylistic choice -- stop-list
-    times are bare wall-clock strings that roll into tomorrow once they pass
-    (SPEC 3.6), so an arrival-based bound recedes as fast as the clock chases
-    it and never fires at all. An earlier version of this test proved exactly
-    that by failing.
+    The limit starts when the follow started, not at the scheduled arrival.
+    This is necessary: stop list times are clock times with no date, and they
+    move to tomorrow after they pass (SPEC §3.6). So a limit from the arrival
+    time moves forward as fast as the clock, and never ends. An earlier
+    version of this test failed because of this.
 
-    The favourite here is not on the board, so nothing but the latch can keep
-    the tracker alive.
+    The favorite here is not on the board, so only the latch can keep the
+    tracker.
     """
     freezer.move_to(datetime(2026, 8, 3, 8, 30, tzinfo=TZ))
     install_api_mock(aioclient_mock)
@@ -694,7 +691,7 @@ async def test_following_stops_well_after_the_train_should_have_arrived(
     await setup_entry(hass, entry)
     assert entry.runtime_data.progress.data is None
 
-    # Hand it a train mid-journey: origin behind, destination still ahead.
+    # Give it a train during its trip: origin passed, destination still ahead.
     entry.runtime_data.progress.async_set_updated_data(
         TrainRun(
             train_id="9999",
@@ -718,7 +715,7 @@ async def test_no_favorite_in_the_window_follows_nothing(
     aioclient_mock: AiohttpClientMocker,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The early return that keeps this from being a request a minute."""
+    """The early return that stops one request each minute."""
     freezer.move_to(datetime(2026, 8, 3, 8, 20, tzinfo=TZ))
     install_api_mock(aioclient_mock)
     entry = make_entry(options={CONF_FAVORITE_TRAINS: ["9999"]})
@@ -734,10 +731,10 @@ async def test_a_favourite_matches_whatever_case_the_board_uses(
 ) -> None:
     """Train IDs are strings, and not all of them are digits.
 
-    Numeric IDs make the casing in `pick_favorite` unobservable, so dropping
-    it breaks nothing the rest of the suite can see. Trenton's board carries
-    Amtrak services like `A79`, which is where it would bite -- a favourite
-    stored uppercase silently never matching.
+    With numeric IDs, you cannot see the case handling in `pick_favorite`. If
+    it were removed, no other test would fail. Trenton's board has Amtrak
+    trains like `A79`. There, a favorite stored in uppercase would never
+    match, with no error.
     """
     freezer.move_to(datetime(2026, 8, 3, 8, 20, tzinfo=TZ))
     payload = load_fixture("departures_short_hills_disruption")
@@ -756,7 +753,7 @@ async def test_a_favourite_matches_whatever_case_the_board_uses(
 async def test_noop_options_update_does_not_reload(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Submitting options unchanged must not trigger a full reload."""
+    """Options submitted with no change must not start a full reload."""
     install_api_mock(aioclient_mock)
     entry = make_entry()
     await setup_entry(hass, entry)
@@ -771,7 +768,7 @@ async def test_noop_options_update_does_not_reload(
 async def test_failed_board_refresh_does_not_poison_cache_and_rolls_back(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A failed first board refresh must not cache a dead coordinator or leak claims."""
+    """A failed first board refresh must not keep a broken coordinator or leave claims."""
     from custom_components.njtransit.coordinator import store_for
 
     install_api_mock(aioclient_mock, {"TrainDepartureScreens": TimeoutError()})
@@ -799,7 +796,7 @@ async def test_failed_board_refresh_does_not_poison_cache_and_rolls_back(
 async def test_concurrent_setup_sharing_origin_builds_one_board(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Two commutes sharing an origin set up concurrently must share one board."""
+    """Two commutes with the same origin set up at the same time must share one board."""
     import asyncio
 
     from custom_components.njtransit.coordinator import store_for
@@ -826,7 +823,7 @@ async def test_concurrent_setup_sharing_origin_builds_one_board(
 async def test_website_setup_shuts_down_static_if_status_fails(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """If status first refresh fails, static must be shut down cleanly."""
+    """If the first status refresh fails, the static coordinator must stop correctly."""
     from unittest.mock import AsyncMock, patch
 
     from custom_components.njtransit.coordinator import StaticCoordinator
