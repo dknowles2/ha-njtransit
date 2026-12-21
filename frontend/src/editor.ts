@@ -4,11 +4,11 @@ import { customElement, property, state } from "lit/decorators.js";
 
 import type { DeparturesCardConfig, HomeAssistant } from "./types.js";
 
-// Departure sensors (`DepartureSensor` and `FavoriteDepartureSensor`) are the
-// integration's only timestamp sensors, so filtering by `device_class` hides
-// Delay, Crowding, Alerts, and Stops away. Picking `..._departure_3` still
-// works: the commute is resolved from the device, not from which of its
-// sensors was named.
+// Departure sensors (`DepartureSensor` and `FavoriteDepartureSensor`) are
+// the only timestamp sensors of the integration. So a filter on
+// `device_class` hides Delay, Crowding, Alerts and Stops away. If you select
+// `..._departure_3`, it still works: the card finds the commute from the
+// device, not from the sensor that you selected.
 const SCHEMA = [
   {
     name: "entity",

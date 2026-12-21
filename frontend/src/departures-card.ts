@@ -29,12 +29,11 @@ import {
 import type { Pill } from "./pills.js";
 import type { Departure, DeparturesCardConfig, HomeAssistant } from "./types.js";
 
-// How often the countdown recomputes.
+// How often the countdown updates.
 //
-// This is the thing a markdown card could not do: its content only re-renders
-// when some entity changes, so "in 12 min" sat there being wrong for as long
-// as the integration's poll interval. Ten seconds is well inside a minute's
-// resolution without spinning.
+// A markdown card cannot do this. Its content changes only when an entity
+// changes, so "in 12 min" stayed wrong until the integration polled again.
+// Ten seconds is much less than one minute, and uses little CPU.
 const TICK_MS = 10_000;
 
 @customElement("njtransit-departures")
@@ -63,7 +62,7 @@ export class NJTransitDeparturesCard extends LitElement {
     return document.createElement("njtransit-departures-editor");
   }
 
-  /** Offer a working card the moment it is added from the picker. */
+  /** Give a card that works when the user adds it from the list. */
   public static getStubConfig(hass: HomeAssistant): DeparturesCardConfig {
     const entity = Object.keys(hass.states).find((id) =>
       id.endsWith("_next_departure"),
@@ -143,7 +142,7 @@ export class NJTransitDeparturesCard extends LitElement {
     const { departure, tracking, allCancelled } = pickHero(favorite, board);
     const posting = isPostingTracks(board);
     const pills = departure ? this._pillsFor(departure, posting) : [];
-    // An empty board is not calm, it is a line suspension.
+    // An empty board is not normal. It is a line suspension.
     const mood = departure ? cardMood(pills) : allCancelled ? "bad" : "muted";
 
     return html`
@@ -162,7 +161,7 @@ export class NJTransitDeparturesCard extends LitElement {
     `;
   }
 
-  /** Everything the hero has to say about this train, in reading order. */
+  /** All that the large countdown shows about this train, in reading order. */
   private _pillsFor(departure: Departure, posting: boolean): Pill[] {
     const minutes = minutesUntil(effectiveDeparture(departure), this._now);
     return [
@@ -262,11 +261,11 @@ export class NJTransitDeparturesCard extends LitElement {
   }
 
   /**
-   * Why the card is showing someone else's train.
+   * The reason that the card shows a train that is not the favorite.
    *
-   * Without this the fallback is indistinguishable from the favourite, and
-   * the countdown at the top is for a service the reader was never going to
-   * board. Riders who have not configured any favourites are not nagged.
+   * Without this, you cannot tell the fallback train from the favorite train,
+   * and the countdown at the top is for a train that you did not plan to take.
+   * If you set no favorite trains, the card does not show this message.
    */
   private _renderWaiting(
     favoriteEntity: string | null,
@@ -385,21 +384,21 @@ export class NJTransitDeparturesCard extends LitElement {
 
   public static override styles = css`
     :host {
-      /* The board itself sends #00953b as the Morristown Line's colour. Other
-         lines send their own, and the feed also uses that field to mark
-         cancellations, so it is not a dependable line identity and the
-         integration does not expose it -- override this to match yours. */
+      /* The board sends #00953b as the color of the Morristown Line. Other
+         lines send their own color, but the feed also uses that field to show
+         cancellations. So it is not a reliable line color, and the integration
+         does not show it. Change this value to the color of your line. */
       --njtransit-accent: #00953b;
 
-      /* Set per card by the worst thing on it, and used for the surface tint,
-         the hairline and the row highlight. See cardMood in pills.ts. */
+      /* Each card sets this from the worst thing on it. The background tint,
+         the top line and the row highlight use it. See cardMood in pills.ts. */
       --mood: var(--njtransit-accent);
 
       --njt-radius: 18px;
       --njt-gutter: 18px;
-      /* Secondary text mixed toward primary so text over the 13% corner wash
-         clears WCAG AA (4.5:1) in every mood across both light and dark HA
-         themes (lowest is 4.56:1 in dark warn, 8.26:1+ in light). */
+      /* Secondary text, mixed toward primary text, so that text on the 13%
+         corner tint has a contrast of WCAG AA (4.5:1) in all moods, in light and
+         dark HA themes (the lowest is 4.56:1 in dark warn, 8.26:1+ in light). */
       --njt-secondary: color-mix(
         in oklab,
         var(--secondary-text-color) 50%,
@@ -409,19 +408,19 @@ export class NJTransitDeparturesCard extends LitElement {
       container-type: inline-size;
     }
 
-    /* Every tinted surface in here is these three expressions, mixed in oklab
-       so the result keeps its lightness whatever hue it is given. Mixing the
-       foreground with the *theme's* text colour is what makes one stylesheet
-       work in both: against a light theme it darkens toward black and against
-       a dark one it lifts toward white, so a dark green that would be
-       unreadable on near-black never has to be special-cased.
+    /* All tinted surfaces here use these three expressions. They mix in oklab,
+       so the result keeps its lightness for all colors. They mix the color with
+       the *theme's* text color, so one stylesheet works for both themes. With a
+       light theme, the color becomes darker. With a dark theme, it becomes
+       lighter. So a dark green that you cannot read on almost black needs no
+       special case.
 
-       --ink is how much of the tone survives into the text, and it is
-       measured rather than chosen. At a straight 70% the amber pill came out
-       at 3.33:1 against its own tint in a light theme -- failing WCAG AA for
-       text this size -- while green and red sat at 4.2 in a dark one. Amber
-       needs far more of the text colour than the others, because a light hue
-       can only be darkened by borrowing from it. */
+       --ink is how much of the color goes into the text. We measured it, and did
+       not choose it. At 70% for all colors, the amber pill had a contrast of
+       3.33:1 against its own tint in a light theme. That fails WCAG AA for text
+       of this size. Green and red had 4.2 in a dark theme. Amber needs much more
+       of the text color than the others, because the only way to make a light
+       color darker is to mix in more of the text color. */
     .pill,
     .alert {
       --ink: 58%;
@@ -441,8 +440,8 @@ export class NJTransitDeparturesCard extends LitElement {
       border-radius: var(--njt-radius);
       overflow: hidden;
       background: var(--card-background-color);
-      /* Focus outline mixed with primary text so WCAG 1.4.11 (3:1) clears in
-         all moods including light-theme warn (4.66:1 over wash). */
+      /* The focus outline is mixed with primary text, so that it has a contrast
+         of WCAG 1.4.11 (3:1) in all moods, also light-theme warn (4.66:1 on tint). */
       --njt-focus: color-mix(
         in oklab,
         var(--mood) 55%,
@@ -462,9 +461,9 @@ export class NJTransitDeparturesCard extends LitElement {
       --mood: var(--secondary-text-color);
     }
 
-    /* The tint, as a corner wash rather than a border. A 3px rule across the
-       top reads as a status bar on a 2015 dashboard; this reads as the card
-       being lit from somewhere. */
+    /* The tint, as a color in the corner, not a border. A 3px line across
+       the top looks like an old status bar. This looks as if a light shines on
+       the card. */
     ha-card::before {
       content: "";
       position: absolute;
@@ -478,8 +477,8 @@ export class NJTransitDeparturesCard extends LitElement {
       transition: background 600ms ease;
     }
 
-    /* What is left of the top border: a hairline that fades out rather than
-       stopping, so it reads as an edge lit by the same source. */
+    /* The rest of the top border: a thin line that fades out and does not
+       stop suddenly, so it looks like an edge with the same light on it. */
     ha-card::after {
       content: "";
       position: absolute;
@@ -528,14 +527,13 @@ export class NJTransitDeparturesCard extends LitElement {
       line-height: 0.92;
       letter-spacing: -0.045em;
       font-variant-numeric: tabular-nums;
-      /* Not the mood colour: a delayed train is still the number you are
-         reading, and tinting it amber makes the one thing this card exists
-         to show harder to read, not easier. */
+      /* Not the mood color. You still read the number of a late train, and
+         amber makes the main thing on this card more difficult to read. */
       color: var(--primary-text-color);
       margin-bottom: 6px;
     }
 
-    /* The unit, kept small so the number carries the card. */
+    /* The unit is small, so the number is the main thing on the card. */
     .unit {
       font-size: 0.26em;
       font-weight: 650;
@@ -573,8 +571,8 @@ export class NJTransitDeparturesCard extends LitElement {
       color: var(--njt-secondary);
     }
 
-    /* Separator between the two, drawn rather than typed, so it never lands
-       on its own line when the card is narrow. */
+    /* The separator between the two. It is drawn, not typed, so it never
+       goes on a separate line when the card is narrow. */
     .train::before {
       content: "";
       display: inline-block;
@@ -696,8 +694,8 @@ export class NJTransitDeparturesCard extends LitElement {
       white-space: nowrap;
     }
 
-    /* The row is the tap target, so the highlight has to reach the card edge
-       rather than stopping at the table's padding. */
+    /* You tap the row, so the highlight must go to the edge of the card,
+       not stop at the padding of the table. */
     tbody tr {
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
@@ -736,8 +734,8 @@ export class NJTransitDeparturesCard extends LitElement {
       padding: 3px 9px;
     }
 
-    /* Anything worth a red pill is worth finding without reading. Slow and
-       shallow: this sits next to a number someone is trying to read. */
+    /* You must see a red pill without reading. The animation is slow and
+       small, because it is next to a number that someone wants to read. */
     @media (prefers-reduced-motion: no-preference) {
       .pills .pill.bad {
         animation: attention 2.6s ease-in-out infinite;
@@ -756,7 +754,7 @@ export class NJTransitDeparturesCard extends LitElement {
       }
     }
 
-    /* Narrow columns, and the phone this is really for. */
+    /* Narrow columns, and the phone that this card is for. */
     @container (max-width: 330px) {
       :host {
         --njt-gutter: 14px;

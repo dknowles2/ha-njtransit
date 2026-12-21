@@ -1,11 +1,10 @@
 /**
- * Finding a commute's entities, and choosing which train the card is about.
+ * Find the entities of a commute, and select the train for the card.
  *
- * The YAML dashboard did the first of these by pasting a slugified name into
- * every card, and got the second wrong in the way that mattered: it took the
- * first row on the board without asking whether that train was running, so a
- * line suspension put a five-centimetre countdown to a cancelled service at
- * the top of the page.
+ * The YAML dashboard did the first by pasting a name into each card. It did
+ * the second wrong in an important way: it used the first row on the board
+ * and did not check if that train ran. So during a line suspension, it showed
+ * a large countdown to a cancelled train at the top of the page.
  */
 import { describe, expect, it } from "vitest";
 
@@ -45,9 +44,9 @@ describe("finding the rest of the commute", () => {
   });
 
   it("survives entities being renamed", () => {
-    // The whole reason to ask the registry. Renaming any of these in the UI
-    // silently emptied the YAML dashboard, because every card rebuilt the
-    // ids from a pasted commute name.
+    // This is why we use the registry. If you renamed one of these in the UI, the
+    // YAML dashboard became empty with no error, because each card made the IDs
+    // from a commute name that you pasted.
     const hass = fakeHass(
       [
         departure("sensor.my_train", AT_631),
@@ -74,9 +73,9 @@ describe("finding the rest of the commute", () => {
   });
 
   it("orders the tenth departure after the second", () => {
-    // Sorted as text, `_departure_10` comes before `_departure_2`, so the
-    // board would list the last train of the batch second. The integration
-    // allows up to ten.
+    // If you sort them as text, `_departure_10` comes before `_departure_2`, so
+    // the board would show the last train second. The integration permits up to
+    // ten.
     const ids = [2, 3, 10].map((n) => `${PREFIX}_departure_${n}`);
     const hass = fakeHass(
       [
@@ -111,10 +110,10 @@ describe("finding the rest of the commute", () => {
   });
 
   it("prefers the entity ids when the registry can only see one train", () => {
-    // A registry entry with no translation key -- an entity customised before
-    // the integration set them -- resolves to a device that reports a single
-    // departure. Trusting it would quietly drop the rest of the board, so the
-    // longer answer wins.
+    // A registry entry with no translation key (an entity that was changed before
+    // the integration set keys) finds a device with only one departure. If the
+    // card used it, the rest of the board would be lost with no error. So the
+    // longer result is used.
     const hass = fakeHass(
       [
         departure(`${PREFIX}_next_departure`, AT_631),
@@ -185,8 +184,8 @@ describe("choosing the train the card counts down to", () => {
   });
 
   it("still shows the favourite when the favourite is cancelled", () => {
-    // Deliberately not filtered: if the train you were going to catch is
-    // cancelled, that is the single most important thing the card can say.
+    // Not filtered, on purpose. If the train that you planned to take is
+    // cancelled, that is the most important thing that the card can show.
     const hass = fakeHass([
       cancelled(`${PREFIX}_next_favorite`, AT_631),
       departure(`${PREFIX}_next_departure`, AT_651),
@@ -201,8 +200,8 @@ describe("choosing the train the card counts down to", () => {
   });
 
   it("says every departure is cancelled rather than nothing is scheduled", () => {
-    // Two different pieces of news, and the second reads as "check back
-    // later" when the truth is "find another way in".
+    // These are two different messages. The second one seems to say "look again
+    // later", but the truth is "find a different way to go".
     const hass = fakeHass([
       cancelled(`${PREFIX}_next_departure`, AT_631),
       cancelled(`${PREFIX}_departure_2`, AT_651),

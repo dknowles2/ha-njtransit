@@ -25,8 +25,8 @@ describe("minutes until", () => {
 
 describe("the clock", () => {
   it("writes the time the way the departure board does", () => {
-    // Twelve-hour, no leading zero. A card reading `18:31` next to a platform
-    // sign reading `6:31 PM` is a small thing to translate while running.
+    // 12-hour time, with no leading zero. If the card shows `18:31` and the
+    // platform sign shows `6:31 PM`, you must convert while you run.
     expect(formatClock(new Date("2026-08-09T22:31:00.000Z"))).toBe("6:31 PM");
   });
 
