@@ -1,83 +1,85 @@
-# A phone-shaped dashboard for the Live Activity to open.
+# A dashboard for a phone, for the Live Activity to open.
 #
-# THERE IS NOW A CARD. The integration serves `custom:njtransit-departures`,
-# which does everything the first two cards of each view below do, needs no
-# card-mod, counts down in real time rather than at the poll interval, and
-# finds a commute's entities through its device instead of by rebuilding
-# entity ids from a pasted prefix. See the README.
+# THERE IS NOW A CARD. The integration includes `custom:njtransit-departures`.
+# It does all that the first two cards of each view below do. It does not need
+# card-mod, it updates the countdown each second and not at each poll, and it
+# finds the entities of a commute from its device, not from entity IDs that it
+# makes from a prefix that you paste. See the README.
 #
-# This file is kept because it needs no custom element, because it is easy to
-# cut apart, and because the third card -- service notices -- has no card
-# equivalent yet.
+# We keep this file because it needs no custom element, because you can easily
+# use only part of it, and because the card does not yet show the third card
+# (service notices).
 #
-# Note on upstream text: these Markdown cards interpolate external alert prose
-# directly into `ha-markdown`. While Home Assistant sanitizes HTML, upstream
-# feed text can still inject Markdown links or formatting; the bundled
-# `custom:njtransit-departures` Lit card renders text nodes only and is
-# preferred over Markdown cards for untrusted upstream alert text.
+# Note about text from NJ Transit: these Markdown cards put alert text from
+# the feed directly into `ha-markdown`. Home Assistant removes unsafe HTML, but
+# feed text can still add Markdown links or formatting. The included
+# `custom:njtransit-departures` card shows only plain text, so use it, not
+# Markdown cards, for alert text that you cannot trust.
 #
-# This is an *example*, not something the integration installs. Tapping a Live
-# Activity can only open a dashboard that already exists, so the blueprint's
-# "Open when tapped" input is empty by default and this file is what fills the
-# gap -- copy it, change the two prefixes, and point the input at it.
+# This is an *example*. The integration does not install it. A tap on a Live
+# Activity can only open a dashboard that already exists. So the blueprint's
+# "Open when tapped" input is empty by default, and this file gives you a
+# dashboard for it. Copy it, change the two prefixes, and set the input to it.
 #
 # To install: Settings -> Dashboards -> Add dashboard -> New dashboard from
-# scratch, give it the URL `nj-trains`, then open its raw configuration editor
-# (three dots -> Raw configuration editor) and paste everything below.
+# scratch. Give it the URL `nj-trains`. Then open its raw configuration editor
+# (three dots -> Raw configuration editor) and paste all of the text below.
 #
 # Then set the blueprint's "Open when tapped" to `/nj-trains/morning` on the
-# outbound automation and `/nj-trains/evening` on the return one. The view
-# paths are what those URLs refer to, so renaming a view breaks the link.
+# outbound automation and to `/nj-trains/evening` on the return automation.
+# These URLs use the view paths, so if you rename a view, the link breaks.
 #
-# WHICH COMMUTE YOU SEE. The first tab, Now, is what `/nj-trains` opens, and it
-# shows the morning commute from 03:00 to 12:00 and the evening one for the
-# rest of the day -- past midnight, so the last train home is still there.
-# Home Assistant cannot pick a *tab* by the clock, but it can show and hide a
-# section by it, which comes to the same thing. To move the changeover, edit
-# the `condition: time` on both sections under Now so they still meet. The
-# clock is the one your Home Assistant profile's time zone setting names.
+# WHICH COMMUTE YOU SEE. The first tab, Now, is what `/nj-trains` opens. It
+# shows the morning commute from 03:00 to 12:00, and the evening commute for
+# the rest of the day, also after midnight, so that you can see the last train
+# home. Home Assistant cannot select a *tab* by the time, but it can show and
+# hide a section by the time, which has the same result. To change the time
+# when it changes, edit the `condition: time` on the two sections under Now,
+# so that their times still meet. The time zone is the one in your Home
+# Assistant profile settings.
 #
-# The Morning and Evening tabs are always there for the other direction. They
-# are YAML aliases (`*morning_cards`) of the cards under Now, so there is one
-# copy of each here to adapt -- but Home Assistant expands them when you save,
-# after which the tabs are separate copies. Adapt before pasting.
+# The Morning and Evening tabs always show each direction. They are YAML
+# aliases (`*morning_cards`) of the cards under Now, so you change only one
+# copy of each card here. But Home Assistant expands the aliases when you
+# save, and after that the tabs are separate copies. So make your changes
+# before you paste.
 #
-# ADAPTING THIS: every card builds its entity ids from a `p` set on its first
-# line, so there is exactly one string to change per card (and the same one in
-# its `visibility`, where it has one), and the two commutes are identical apart
-# from it. The prefix is the slugified commute name --
-# `short_hills_station_to_new_york_penn_station` here. Check yours in
-# Developer tools -> States by searching for `_next_departure`.
+# TO CHANGE THIS FOR YOUR COMMUTE: each card makes its entity IDs from a `p`
+# that is set on its first line. So you change only one string in each card
+# (and the same string in its `visibility`, if it has one). The two commutes
+# are the same except for this string. The prefix is the commute name in
+# lowercase with underscores: here,
+# `short_hills_station_to_new_york_penn_station`. To find yours, go to
+# Developer tools -> States and search for `_next_departure`.
 #
-# Requires card-mod (available in HACS). Without it every card still renders,
-# just as undifferentiated body text -- the countdown stops being readable at
-# arm's length and the pills become backticked words, which is most of the
-# point.
+# You need card-mod (from HACS). Without it, all cards still show, but all
+# text looks the same. Then you cannot read the countdown from a distance, and
+# the pills show as words in backticks, which removes most of their use.
 #
-# HOW THE PILLS WORK. A markdown card cannot carry class names, so the pill
-# colour is chosen by how the markdown nests around the backticks:
+# HOW THE PILLS WORK. A markdown card cannot have class names, so the
+# Markdown around the backticks sets the color of the pill:
 #
-#     `Track 4`            plain code       line green, the neutral fact
-#     **`Cancelled`**      strong > code    red, something is wrong
-#     ~~`12 min late`~~    del > code       amber, degraded but running
-#     *`Track due ~3 min`* em > code        outlined, merely informational
+#     `Track 4`            plain code       line green, a normal fact
+#     **`Cancelled`**      strong > code    red, there is a problem
+#     ~~`12 min late`~~    del > code       amber, late but running
+#     *`Track due ~3 min`* em > code        outline, only information
 #
-# The strikethrough is undone in CSS; it is a selector, not a decoration.
+# The CSS removes the strikethrough. It is only a selector, not a style.
 #
-# The accent green is #00953b, which is what the departure board itself sends
-# as the Morristown Line's colour. Other lines send their own -- the feed
-# carries it per row -- but it also uses that field to mark cancellations, so
-# it is not a dependable line identity and the integration does not expose it.
-# Solid pill fills use #007a30 (green) and #c53929 (red) so white text clears
-# WCAG AA (4.5:1).
+# The accent green is #00953b. The departure board sends this color for the
+# Morristown Line. Other lines have their own color (the feed gives it on each
+# row), but the feed also uses that field to show cancellations. So it is not
+# a reliable line color, and the integration does not show it. Solid pill
+# colors are #007a30 (green) and #c53929 (red), so white text has a contrast
+# of at least WCAG AA (4.5:1).
 #
-# The track line is the part worth understanding. New York Penn posts NJ
-# Transit tracks a median of 8.8 minutes before departure with an
-# interquartile range of 1.9 minutes (n=236). So a
-# missing track inside 6 minutes is not "not yet", it is a deviation, and the
-# card says so in red. It only says so when *other* trains on the board have
-# their tracks, which is the same test the integration's `track_overdue` event
-# uses: a station that posts nothing tells you nothing.
+# The track line is the most important part. New York Penn shows NJ Transit
+# tracks a median of 8.8 minutes before departure, with an interquartile range
+# of 1.9 minutes (n=236). So if there is no track 6 minutes before departure,
+# this is not "not yet". It is a problem, and the card shows it in red. It
+# shows this only when *other* trains on the board have tracks. The
+# integration's `track_overdue` event uses the same check: if a station shows
+# no tracks, that tells you nothing.
 
 views:
 - title: Now
@@ -97,7 +99,7 @@ views:
       heading_style: title
       icon: mdi:weather-sunset-up
 
-    # Leave now, and here is why. Nothing at all when the commute is fine.
+    # Shows a reason to leave now. Shows nothing when the commute is normal.
     - type: markdown
       content: |-
         {%- set p = 'short_hills_station_to_new_york_penn_station' -%}
@@ -122,7 +124,7 @@ views:
             p { margin: 0 0 6px; line-height: 1.45; font-size: 0.95rem; }
             p:last-child { margin-bottom: 0; }
 
-    # The one train you are actually catching.
+    # The train that you will catch.
     - type: markdown
       content: |-
         {%- set p = 'short_hills_station_to_new_york_penn_station' -%}
@@ -331,8 +333,8 @@ views:
             }
             blockquote p { margin: 0; line-height: 1.5; }
 
-    # The board itself. A real table, because aligned columns are what makes
-    # three departures readable at a glance rather than three sentences.
+    # The board. It is a table, because columns that align make three
+    # departures easy to read quickly. Three sentences are not.
     - type: markdown
       content: |-
         {%- set p = 'short_hills_station_to_new_york_penn_station' -%}
@@ -443,10 +445,10 @@ views:
             }
             p { margin: 0; color: var(--secondary-text-color); }
 
-    # Line-level notices. Hidden when there are none, and it leads with
-    # whether any of them name a train you might actually be on -- three
-    # paragraphs about the Gladstone Branch and one about your 6:31 look
-    # identical until something says which is which.
+    # Notices for the line. Hidden when there are none. The first line tells
+    # you if a notice names a train that you could be on. Without it, three
+    # paragraphs about the Gladstone Branch and one about your 6:31 train look
+    # the same.
     - type: markdown
       title: Service notices
       content: |-
@@ -510,7 +512,7 @@ views:
       heading_style: title
       icon: mdi:weather-night
 
-    # Leave now, and here is why. Nothing at all when the commute is fine.
+    # Shows a reason to leave now. Shows nothing when the commute is normal.
     - type: markdown
       content: |-
         {%- set p = 'new_york_penn_station_to_short_hills_station' -%}
@@ -535,7 +537,7 @@ views:
             p { margin: 0 0 6px; line-height: 1.45; font-size: 0.95rem; }
             p:last-child { margin-bottom: 0; }
 
-    # The one train you are actually catching.
+    # The train that you will catch.
     - type: markdown
       content: |-
         {%- set p = 'new_york_penn_station_to_short_hills_station' -%}
@@ -744,8 +746,8 @@ views:
             }
             blockquote p { margin: 0; line-height: 1.5; }
 
-    # The board itself. A real table, because aligned columns are what makes
-    # three departures readable at a glance rather than three sentences.
+    # The board. It is a table, because columns that align make three
+    # departures easy to read quickly. Three sentences are not.
     - type: markdown
       content: |-
         {%- set p = 'new_york_penn_station_to_short_hills_station' -%}
@@ -856,10 +858,10 @@ views:
             }
             p { margin: 0; color: var(--secondary-text-color); }
 
-    # Line-level notices. Hidden when there are none, and it leads with
-    # whether any of them name a train you might actually be on -- three
-    # paragraphs about the Gladstone Branch and one about your 6:31 look
-    # identical until something says which is which.
+    # Notices for the line. Hidden when there are none. The first line tells
+    # you if a notice names a train that you could be on. Without it, three
+    # paragraphs about the Gladstone Branch and one about your 6:31 train look
+    # the same.
     - type: markdown
       title: Service notices
       content: |-
@@ -911,7 +913,7 @@ views:
               color: #fff;
             }
 
-# The same cards, whatever the time. These paths are what the blueprint links to.
+# The same cards at all times. The blueprint links to these paths.
 - title: Morning
   path: morning
   type: sections

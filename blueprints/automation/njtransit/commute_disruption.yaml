@@ -1,20 +1,20 @@
 blueprint:
   name: NJ Transit commute disruption alert
   description: >
-    Run actions when a **new** problem appears on an NJ Transit commute.
+    Run actions when a **new** problem occurs on an NJ Transit commute.
 
 
-    Triggers on the disruption sensor's `reasons` attribute rather than the
-    sensor turning on. That distinction matters: if a second train fails while
-    the commute is already disrupted, the sensor is already `on` and a state
-    trigger stays silent. Diffing the attribute also means a problem clearing
-    does not fire anything, because the list only shrinks.
+    The trigger is the `reasons` attribute of the disruption sensor, not the
+    sensor turning on. This is important. If a second train has a problem
+    while the commute already has a problem, the sensor is already `on`, and
+    a state trigger does not fire. Also, when a problem ends, nothing fires,
+    because the list only gets shorter.
 
 
-    Two variables are available to your actions:
+    Your actions can use two variables:
 
 
-    - `fresh_reasons` — a list of the newly appeared problems, e.g.
+    - `fresh_reasons` — a list of the new problems, for example
       `["Train 6320 (8:12 AM) is cancelled"]`
 
     - `commute_name` — the friendly name of the commute
@@ -24,27 +24,29 @@ blueprint:
     `{{ fresh_reasons | join('\n') }}`.
 
 
-    How late a train must be before it counts is the **delay threshold**
-    option on the integration entry, not a setting here — the sensor's
-    `reasons` are generated from it.
+    To set how late a train must be before it counts, use the **delay
+    threshold** option on the integration entry. It is not a setting here,
+    because the sensor uses it to make `reasons`.
 
 
-    **Lateness is announced once, not continuously.** A delay is reported in
-    five-minute bands, and only a move to a worse band speaks again: a train
-    drifting between 5, 6 and 7 minutes late says nothing after the first
-    alert, while one going from 6 to 12 does. A train recovering says nothing
-    at all. Without this, the minute count is part of the reason text and
-    every wobble reads as a fresh problem — which in practice meant five
-    notifications in seven minutes about one train.
+    **A delay is announced one time, not again and again.** The blueprint
+    puts each delay into a five-minute band. It sends a new alert only when
+    the delay goes into a worse band. For example, a train that changes
+    between 5, 6 and 7 minutes late sends nothing after the first alert, but a
+    train that goes from 6 to 12 minutes late sends a new alert. When a train
+    becomes less late, nothing is sent. Without this, the number of minutes
+    is part of the reason text, and each small change looks like a new
+    problem. In practice, this gave five notifications in seven minutes
+    about one train.
 
 
-    A train that crosses back and forth over a band boundary can still alert
-    more than once. That is deliberate: repeatedly passing ten minutes late is
-    worth hearing about twice.
+    A train that goes back and forth across a band limit can still send more
+    than one alert. This is on purpose: if a train becomes ten minutes late
+    two times, you want to know both times.
 
 
-    Cancellations and alert messages have no volatile part, so they are
-    announced exactly once each.
+    Cancellations and alert messages do not change, so the blueprint
+    announces each one exactly one time.
   domain: automation
   source_url: https://github.com/dknowles2/ha-njtransit/blob/main/blueprints/automation/njtransit/commute_disruption.yaml
   homeassistant:
@@ -53,8 +55,8 @@ blueprint:
     disruption_sensor:
       name: Commute
       description: >
-        The `Commute disrupted` sensor for the commute to watch. One
-        blueprint automation per direction.
+        The `Commute disrupted` sensor of the commute to watch. Make one
+        automation from this blueprint for each direction.
       selector:
         entity:
           filter:
@@ -63,9 +65,9 @@ blueprint:
     commute_window:
       name: Only during this window
       description: >
-        Optional. A schedule that is `on` while you are actually commuting,
-        so a 3 a.m. cancellation does not wake you. Leave empty to alert at
-        any hour.
+        Optional. A schedule that is `on` while you commute, so that a
+        cancellation at 3 a.m. does not wake you. Leave empty to get alerts at
+        all hours.
       default: []
       selector:
         entity:
@@ -75,10 +77,11 @@ blueprint:
     commute_day:
       name: Only on commute days
       description: >
-        Optional. An on/off entity, such as a Workday sensor or a template
-        binary sensor, that is `on` on days you actually commute, so a
-        holiday or a day off stays quiet. With several, all must be `on`.
-        Leave empty to alert every day the window allows.
+        Optional. An on/off entity, for example a Workday sensor or a
+        template binary sensor, that is `on` on the days when you commute. So
+        you get no alerts on a holiday or a day off. If you select more than
+        one, all of them must be `on`. Leave empty to get alerts on all days
+        that the window permits.
       default: []
       selector:
         entity:
@@ -90,7 +93,7 @@ blueprint:
     notification_action:
       name: Actions
       description: >
-        What to do about it. Reference `fresh_reasons` and `commute_name`.
+        What to do. You can use `fresh_reasons` and `commute_name`.
       selector:
         action: {}
 
@@ -116,32 +119,35 @@ variables:
   current: >-
     {{ (trigger.to_state.attributes.get('reasons')
         if trigger.to_state is not none else []) or [] }}
-  # Reasons carry the delay in their text -- "Train 6624 (8:52 AM) is 6
-  # minutes late" -- and that number wobbles. A train sitting at 5, 6, 7
-  # minutes late is one unchanged fact wearing three different strings, so
-  # diffing the raw text re-announced it on almost every poll: five
-  # notifications in seven minutes, observed in the wild.
+  # The text of a reason includes the delay ("Train 6624 (8:52 AM) is 6
+  # minutes late"), and that number changes by small amounts. A train that is
+  # 5, then 6, then 7 minutes late is one fact that did not change, in three
+  # different strings. So when the blueprint compared the full text, it
+  # announced the train again at almost every poll. We saw five
+  # notifications in seven minutes on a real installation.
   #
-  # So the comparison runs on a key with the minute count bucketed into
-  # five-minute bands instead. Drifting inside a band is silent; crossing into
-  # a worse one is a genuine escalation and still fires, which is why this
-  # buckets rather than dropping the number entirely. Cancellations and alert
-  # text have no volatile part and are compared as-is.
+  # So the comparison uses a key in which the number of minutes is put into
+  # five-minute bands. A change inside a band sends nothing. A change into a
+  # worse band is a real increase and still sends an alert. That is why the
+  # blueprint uses bands and does not remove the number. Cancellations and
+  # alert text do not change, and the blueprint compares them with no change.
   #
-  # The *message* still uses the untouched reason, so it reads "is 7 minutes
-  # late" -- only the decision to speak is debounced, not the wording.
+  # The *message* still uses the original reason, so it says "is 7 minutes
+  # late". Only the decision to send is changed, not the text.
   #
-  # `[0-9]` rather than `\d`, and not as a style choice. Jinja decodes string
-  # literals with `unicode-escape`, so `'\d'` raises a DeprecationWarning
-  # reading "invalid escape sequence ... will not work in the future" -- this
-  # blueprint's diffing would have stopped matching on some future Python and
-  # gone back to announcing every poll, silently. A character class needs no
-  # escape at all.
-  # Lateness is tracked per train as a five-minute band, and only an *increase*
-  # counts. Comparing bands for equality would announce a train recovering from
-  # 12 minutes late to 6 -- news, but not bad news, and not what an alert is
-  # for. A band that was never seen reads as -1, so a genuinely new problem
-  # always fires.
+  # Use `[0-9]` and not `\d`. This is not a choice of style. Jinja decodes
+  # string literals with `unicode-escape`, so `'\d'` raises a
+  # DeprecationWarning: "invalid escape sequence ... will not work in the
+  # future". On a future Python version, the comparison in this blueprint
+  # would stop matching with no error, and it would announce the delay at
+  # each poll again. A character class needs no escape.
+  #
+  # The blueprint records the delay of each train as a five-minute band, and
+  # only an *increase* counts. If it compared bands for equality, it would
+  # announce a train that changed from 12 minutes late to 6. That is new
+  # information, but it is not bad news, and alerts are not for that. A band
+  # that was never seen has the value -1, so a really new problem always
+  # sends an alert.
   fresh_reasons: >-
     {%- set ns = namespace(trains=[], bands=[], plain=[], out=[]) -%}
     {%- for r in previous -%}
@@ -168,22 +174,23 @@ variables:
     {{ ns.out }}
 
 conditions:
-  # from_state is None on a restart and on a manual run, where "new" has no
-  # meaning. Without this, restarting mid-disruption re-alerts everything
-  # that was already known.
+  # from_state is None after a restart and when you run the automation
+  # manually. In these cases, "new" has no meaning. Without this condition, a
+  # restart during a disruption sends again all the alerts that were already
+  # sent.
   - condition: template
     value_template: >-
       {{ trigger is defined and trigger.from_state is not none
          and fresh_reasons | count > 0 }}
-  # An empty window list means "no restriction", so an unset input must not
-  # silently block every alert.
+  # An empty window list means "no limit". So an input that is not set must
+  # not stop all alerts with no warning.
   - condition: template
     value_template: >-
       {{ windows | count == 0
          or windows | select('is_state', 'on') | list | count > 0 }}
-  # Days combine with AND, unlike windows: each is a separate reason to stay
-  # quiet (a holiday, a day off, a trip), so any one of them off is enough.
-  # Empty again means "no restriction".
+  # Days use AND, but windows do not. Each day entity is a separate reason to
+  # send nothing (a holiday, a day off, a trip), so if any one of them is off,
+  # that is enough. Again, empty means "no limit".
   - condition: template
     value_template: >-
       {{ days | count == 0

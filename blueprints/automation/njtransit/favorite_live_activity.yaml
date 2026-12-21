@@ -1,58 +1,61 @@
 blueprint:
   name: NJ Transit favorite train Live Activity
   description: >
-    Put your next favourite train on the iPhone Lock Screen and Dynamic Island
-    as its departure approaches, keep it updated until it leaves, and stop
-    when you dismiss it.
+    Show your next favorite train on the iPhone Lock Screen and in the Dynamic
+    Island before it leaves. Update it until the train leaves, and stop when
+    you dismiss it.
 
 
-    Requires the **Favorite trains** option set on the commute, iOS 17.2+, and
-    Home Assistant 2026.7 or later.
+    You need the **Favorite trains** option on the commute, iOS 17.2 or later,
+    and Home Assistant 2026.7 or later.
 
 
-    The activity appears once the train is inside the lead time, refreshes when
-    its status or track changes, and — if you are still following it when it
-    leaves — switches to counting down to your arrival instead, showing how
-    many stops are left and the next station. It clears when you get there.
+    The activity appears when the train is inside the lead time. It updates
+    when the status or the track of the train changes. If the blueprint still
+    follows the train when it leaves, the activity changes to a countdown to
+    your arrival, and shows how many stops are left and the next station. It
+    goes away when you arrive.
 
 
-    On the RailData source at New York Penn, the track can be known before the
-    board posts it: the signaling system shows which platform the train is
-    standing on, typically ten minutes earlier, and has matched the board 229
-    times out of 231. That shows as **Track 3 (likely)** until the board
-    confirms it, at which point the "(likely)" drops.
-    Updates are sent `passive` and reuse the same `tag`, so they replace what
-    is on screen without a banner or a sound — and one is only sent when
-    something you can read on the activity has actually changed.
+    With the RailData source at New York Penn, the track can be known before
+    the board shows it. The signal system shows the platform of the train,
+    usually ten minutes earlier, and it agreed with the board 229 times out of
+    231. The activity shows this as **Track 3 (likely)** until the board shows
+    the track. Then it removes "(likely)".
+    Updates are sent as `passive` and use the same `tag`, so they replace the
+    activity on the screen with no banner and no sound. The blueprint sends an
+    update only when something that you can read on the activity has changed.
 
 
-    The arrival half needs the commute's **Stops away** sensor, which is
-    derived from the favourite sensor unless you say otherwise. Note it cannot
-    tell whether you actually boarded: it follows the train you were waiting
-    for, so if you watched it go, use **Dismiss**.
+    The arrival part needs the commute's **Stops away** sensor. If you do not
+    set it, the blueprint finds it from the favorite sensor. Note that it
+    cannot know if you got on the train. It follows the train that you waited
+    for. So if you did not get on, use **Dismiss**.
 
 
-    It also shows how full the train is, once the board publishes consist data
-    — which it only does for imminent departures, so expect this to appear part
-    way through the countdown rather than at the start. Only *Filling up* and
-    *Busy* are shown; a quiet train says nothing.
+    It also shows how full the train is, when the board gives car data. The
+    board gives this only for trains that leave soon, so you usually see it
+    only after the countdown starts. It shows only *Filling up* and *Busy*.
+    When a train is not crowded, it shows nothing.
 
 
-    The countdown is a `chronometer`, which ticks on the phone. That is why
-    this does not push once a minute: only a real change to the train needs to
-    be sent, and iOS rate-limits Live Activity updates.
+    The countdown is a `chronometer`, which the phone updates itself. So this
+    blueprint does not send an update each minute. It sends an update only
+    when something about the train changes, and iOS limits how often a Live
+    Activity can update.
 
 
-    **Dismissing.** Live Activities cannot carry buttons, and swiping one
-    away tells iOS but not Home Assistant — so the next refresh puts it back.
-    A plain, silent notification carrying a **Dismiss** button is therefore
-    sent alongside it. **Press and hold that notification, then tap Dismiss** —
-    an action on an iOS notification only appears on a long press, and this one
-    is delivered silently, so it never banners on its own. Dismissing ends the
-    activity and stays quiet for the rest of the window, which is what stops a
-    second favourite departing soon after the one you caught from counting down
-    at you on the train. It resets when the commute window ends, or at 3am if
-    you are not using a schedule.
+    **Dismissing.** A Live Activity cannot have buttons. When you swipe one
+    away, iOS knows, but Home Assistant does not, so the next update shows it
+    again. For this reason, the blueprint also sends a normal notification
+    with no sound and a **Dismiss** button. **Press and hold that
+    notification, then tap Dismiss.** iOS shows the actions of a notification
+    only when you press and hold it. This notification has no sound, so it
+    never shows a banner. When you dismiss, the activity ends, and the
+    blueprint sends nothing more until the window ends. Without this, a second
+    favorite train that leaves soon after the one you took would start a
+    countdown while you are on the train. The flag resets when the commute
+    window ends, or at 3 a.m. if you do not use a schedule.
   domain: automation
   source_url: https://github.com/dknowles2/ha-njtransit/blob/main/blueprints/automation/njtransit/favorite_live_activity.yaml
   homeassistant:
@@ -61,8 +64,9 @@ blueprint:
     favorite_sensor:
       name: Favorite train sensor
       description: >
-        The `Next favorite` sensor for the commute. Set the commute's
-        **Favorite trains** option first, or this never has anything to show.
+        The `Next favorite` sensor of the commute. First set the commute's
+        **Favorite trains** option. If you do not, this sensor has nothing to
+        show.
       selector:
         entity:
           filter:
@@ -72,13 +76,14 @@ blueprint:
     progress_sensor:
       name: Progress sensor
       description: >
-        Optional. The `Stops away` sensor for the same commute, which is what
-        lets the activity carry on once you are aboard: it switches from
-        counting down to the departure to counting down to the arrival.
+        Optional. The `Stops away` sensor of the same commute. With this
+        sensor, the activity continues when you are on the train: it changes
+        from a countdown to the departure to a countdown to the arrival.
 
 
-        Left empty it is derived from the favourite sensor, which is right
-        unless you have renamed one of them. Set it explicitly if you have.
+        If you leave it empty, the blueprint finds it from the favorite
+        sensor. This is correct unless you renamed one of them. If you did,
+        set it explicitly.
       default: ""
       selector:
         entity:
@@ -88,22 +93,23 @@ blueprint:
     notify_target:
       name: Phone
       description: >
-        The iPhone to put the activity on. Pick its **notify entity** — the
-        one the Home Assistant companion app creates, named after the device.
+        The iPhone that shows the activity. Select its **notify entity**: the
+        entity that the Home Assistant companion app makes, with the name of
+        the device.
 
 
-        What actually gets called is the older `notify.mobile_app_…` action
-        for the same phone, derived from what you pick here. That indirection
-        is not tidiness: a notify entity's `send_message` takes only a message
-        and a title, with nowhere to put the `data` payload that carries the
-        Live Activity. The entity is the thing worth *picking*, and the action
-        is the only thing that can be *called*.
+        The blueprint calls the older `notify.mobile_app_…` action for the
+        same phone. It gets this name from the entity that you select. The
+        blueprint must do this. A notify entity's `send_message` accepts only a
+        message and a title. It has no place for the `data` that holds the
+        Live Activity. You can *select* the entity, but the blueprint can only
+        *call* the action.
 
 
-        Typing the action name directly still works, so an automation set up
-        before this became a picker keeps running. Re-pick the phone when
-        convenient — the stored text will look like an unknown entity in the
-        UI until you do.
+        You can also type the action name directly, so an automation made
+        before this input became a list continues to work. Select the phone
+        again when you can. Until you do, the UI shows the stored text as an
+        unknown entity.
       selector:
         entity:
           filter:
@@ -112,11 +118,11 @@ blueprint:
     boarded_helper:
       name: Dismissed flag
       description: >
-        A toggle helper this automation owns. Turned on when you tap
-        **Dismiss**, turned off when the window resets. Create one under
-        Settings → Devices & Services → Helpers. Leave empty to skip the
-        button entirely -- the activity still appears and still clears after
-        departure, it just cannot be dismissed early.
+        A toggle helper that this automation owns. It turns on when you tap
+        **Dismiss**, and turns off when the window resets. Make one in
+        Settings → Devices & Services → Helpers. If you leave this empty,
+        there is no button. The activity still appears and still goes away
+        after departure, but you cannot dismiss it early.
       default: ""
       selector:
         entity:
@@ -125,15 +131,16 @@ blueprint:
     presence_entity:
       name: Where you are
       description: >
-        Optional. The person or device tracker to judge by. Leave empty and
-        location is ignored entirely, which is how this behaved before.
+        Optional. The person or device tracker that gives your location. If
+        you leave it empty, the blueprint ignores location, as it did before.
 
 
-        **It fails open.** If this entity has no location — phone off, GPS
-        denied, not reported yet — the activity is shown anyway. A missing
-        countdown for a train you were running for is a worse failure than an
-        unnecessary one, and it would be invisible: you would simply never
-        find out the notification was suppressed.
+        **If the location is not known, the activity still shows.** If this
+        entity has no location (the phone is off, GPS is not permitted, or
+        there is no report yet), the blueprint shows the activity. A missing
+        countdown for a train that you were running to catch is worse than an
+        extra countdown. Also, you would not see the problem: you would never
+        know that the blueprint did not send the notification.
       default: ""
       selector:
         entity:
@@ -143,20 +150,21 @@ blueprint:
     presence_zones:
       name: Only when you are in one of these
       description: >
-        Optional, and does nothing without **Where you are**. The activity is
-        shown only while you are inside one of these zones.
+        Optional. It does nothing without **Where you are**. The blueprint
+        shows the activity only while you are in one of these zones.
 
 
-        Pick the places from which you would actually catch this train. For an
-        outbound morning commute that is home, or a zone around the station
-        big enough to cover getting there. For the return it is wherever you
-        spend the day.
+        Select the places from which you could catch this train. For a morning
+        commute from home, that is home, or a zone around the station that is
+        large enough to include the walk to it. For the return trip, it is the
+        place where you spend the day.
 
 
-        This is what makes the activity stop being noise: on a day working
-        from home you are not in the zone for the evening train, so nothing is
-        sent. Once you are on the train you have left the morning zone, so the
-        countdown to the *next* service out of your origin stops too.
+        This stops activities that you do not need. On a day when you work
+        from home, you are not in the zone for the evening train, so the
+        blueprint sends nothing. When you are on the train, you are no longer
+        in the morning zone, so the countdown to the *next* train from your
+        origin also stops.
       default: []
       selector:
         entity:
@@ -166,28 +174,29 @@ blueprint:
     origin_radius:
       name: How far from the station still counts
       description: >
-        Optional, and does nothing without **Where you are**. Used instead of
-        zones when you have not set any.
+        Optional. It does nothing without **Where you are**. The blueprint
+        uses it when you have not set zones.
 
 
-        **In whatever unit your Home Assistant measures distance in** — miles
-        on a US install, kilometres elsewhere. There is no unit shown on the
-        box because a blueprint cannot know which one you are on, and printing
-        the wrong one is worse than printing none. The derived default is
-        computed the same way, so it is right either way.
+        **Use the distance unit of your Home Assistant**: miles on a US
+        installation, kilometers in other places. The box shows no unit,
+        because a blueprint cannot know your unit, and a wrong unit is worse
+        than no unit. The calculated default uses the same unit, so it is
+        correct for both units.
 
 
-        Leave it at 0 and it is worked out for you, from how far the origin
-        station is from your Home Assistant home location: half that distance,
-        floored at 2. For a station you walk to the floor does the work and
-        covers home and the walk. For the far end of the commute the halving
-        does — it takes in the whole city you might be anywhere in, while
-        still excluding home, because half a distance can never reach it.
+        If you leave it at 0, the blueprint calculates it from the distance
+        between the origin station and your Home Assistant home location:
+        half of that distance, with a minimum of 2. For a station that you
+        walk to, the minimum applies, and it includes home and the walk. For
+        the other end of the commute, the half applies. It includes the whole
+        city, where you can be anywhere, but not home, because half of the
+        distance can never get to home.
 
 
-        That single rule is why there is no separate setting for the outbound
-        and return legs. Set a number here only if it gets your geography
-        wrong.
+        Because of this one rule, there is no separate setting for each
+        direction. Set a number here only if the rule is wrong for your
+        locations.
       default: 0
       selector:
         number:
@@ -198,44 +207,45 @@ blueprint:
     follow_any_train:
       name: Follow any train once your favourites have gone
       description: >
-        Optional. When no favourite is left to catch, fall back to the next
-        departure that actually serves your destination.
+        Optional. When there is no favorite train left to catch, use the next
+        departure that goes to your destination.
 
 
-        For the evening you stayed late and your usual train went hours ago —
-        the trains you would never normally take are exactly the ones you need
-        then. Off by default, because without **Only when you are in one of
-        these** set it means a countdown to *some* train all day. It only
-        applies while you are in one of those zones, and inside the commute
-        window if you have set one.
+        This is for an evening when you stay late and your usual train left
+        hours ago. Then you need the trains that you do not usually take. It
+        is off by default. Without **Only when you are in one of these**, it
+        would show a countdown to some train all day. It works only while you
+        are in one of those zones, and inside the commute window if you set
+        one.
       default: false
       selector:
         boolean: {}
     commute_window:
       name: Commute window
       description: >
-        Optional. A schedule covering the hours you travel — and, if you set
-        one, **the activity is only sent while it is on**. Leave it empty and
-        no time gating happens at all.
+        Optional. A schedule for the hours when you travel. If you set one,
+        **the blueprint sends the activity only while the schedule is on**.
+        If you leave it empty, the time of day has no effect.
 
 
-        This, with **Only on commute days** below, is what tells a day off
-        from a commute. Location cannot: on a working-from-home morning you
-        are at home, which is exactly where you would be if you *were* about
-        to catch the train, so no radius or zone can separate the two. A
-        schedule that runs Tuesday to Thursday simply says nothing on a Friday.
+        This and **Only on commute days** below are how the blueprint knows a
+        day off from a commute day. Your location cannot tell it this. On a
+        morning when you work from home, you are at home. You are also at home
+        when you *are* about to go to the train. So no radius or zone can tell
+        these two apart. A schedule for Tuesday to Thursday does nothing on a
+        Friday.
 
 
-        Its end also resets the dismissed flag. Without a schedule that happens
-        at 3am instead.
+        When the schedule ends, it also resets the dismissed flag. Without a
+        schedule, this occurs at 3 a.m.
 
 
-        It gates the arrival countdown too, so set it wide enough to cover the
-        journey — a window closing at 10:00 ends the countdown of a train
-        arriving at 10:15. The alternative was letting the arrival half ignore
-        the window, and that put a countdown on the Lock Screen of someone
-        working from home, because the integration can see that a train left
-        your station but not whether you were on it.
+        It also controls the arrival countdown, so make it long enough for
+        the whole trip. If the window ends at 10:00, the countdown for a train
+        that arrives at 10:15 ends at 10:00. The other choice was that the
+        arrival part ignores the window. That showed a countdown on the Lock
+        Screen of a person who worked from home, because the integration can
+        see that a train left your station, but not that you were on it.
       default: []
       selector:
         entity:
@@ -245,15 +255,16 @@ blueprint:
     commute_day:
       name: Only on commute days
       description: >
-        Optional. An on/off entity, such as a Workday sensor or a template
-        binary sensor, that is `on` on days you actually commute, so a
-        holiday or a working-from-home day stays quiet even inside the commute
-        window. With several, all must be `on`. Leave empty to send the
-        activity every day the window allows.
+        Optional. An on/off entity, for example a Workday sensor or a
+        template binary sensor, that is `on` on the days when you commute. So
+        the blueprint sends nothing on a holiday or on a day when you work
+        from home, also inside the commute window. If you select more than
+        one, all of them must be `on`. Leave empty to send the activity on all
+        days that the window permits.
 
 
-        Like the window, it gates the arrival countdown too, and it does not
-        stop the dismissed flag from being reset when the window ends.
+        As with the window, it also controls the arrival countdown. It does
+        not stop the reset of the dismissed flag when the window ends.
       default: []
       selector:
         entity:
@@ -264,27 +275,28 @@ blueprint:
                 - input_boolean
     icon:
       name: Icon
-      description: Material Design Icon slug shown on the activity.
+      description: The Material Design Icon name that the activity shows.
       default: mdi:train
       selector:
         icon: {}
     dashboard_url:
       name: Open when tapped
       description: >
-        Optional. Where tapping takes you, e.g. `/nj-trains/morning`.
+        Optional. The page that opens when you tap, for example
+        `/nj-trains/morning`.
 
 
-        This rides on the **Dismiss** notification, not the Live Activity
-        itself — putting a URL on the activity stopped it rendering at all. So
-        it needs the dismissed-flag helper set to be reachable.
+        This is on the **Dismiss** notification, not on the Live Activity.
+        When the activity had a URL, it did not show at all. So this input
+        works only if you set the dismissed flag helper.
 
 
-        **This is the one input that does not stand alone.** The blueprint
-        cannot ship a dashboard, so pointing at one means whoever installs
-        this has to build that dashboard themselves, with matching view paths,
-        or the tap lands on a 404. Left empty — the default — tapping just
-        opens Home Assistant wherever it was, and everything else works
-        unchanged. Set it only once the dashboard exists.
+        **This is the only input that needs something more.** The blueprint
+        cannot include a dashboard. So if you set this, you must make the
+        dashboard yourself, with the same view paths. If not, the tap opens a
+        404 page. If you leave it empty (the default), a tap opens Home
+        Assistant at the last page that you used, and everything else works
+        the same. Set it only after the dashboard exists.
       default: ""
       selector:
         text: {}
@@ -304,14 +316,15 @@ max: 5
 max_exceeded: silent
 
 triggers:
-  # A bare state trigger also fires on attribute changes, which is what
-  # carries a new track or a slip to "12 min late".
+  # A state trigger with no `to` or `attribute` also fires when an attribute
+  # changes. A new track, or a change to "12 min late", is an attribute
+  # change.
   - trigger: state
     id: refresh
     entity_id: !input favorite_sensor
-  # Crossing into or out of the lead window is the passage of time, which no
-  # state change announces. Five minutes is enough because the chronometer
-  # counts down on the phone between updates.
+  # When the train comes into or goes out of the lead time, only the time
+  # changes, and no state change tells this. Five minutes is enough, because
+  # the phone updates the chronometer countdown between updates.
   - trigger: time_pattern
     id: refresh
     minutes: "/5"
@@ -322,8 +335,8 @@ triggers:
     id: reset
     entity_id: !input commute_window
     to: "off"
-  # Without a schedule there is nothing to end the window, and a flag left on
-  # would silence tomorrow as well.
+  # Without a schedule, nothing ends the window. A flag that stays on would
+  # also stop the activity tomorrow.
   - trigger: time
     id: reset
     at: "03:00:00"
@@ -331,16 +344,16 @@ triggers:
 variables:
   sensor: !input favorite_sensor
   boarded: !input boarded_helper
-  # What the picker returns is `notify.davids_iphone`; what has to be called is
-  # `notify.mobile_app_davids_iphone`. Both are slugified from the same device
-  # name by the same function at registration, so one is the other with a
-  # prefix -- but only while the notify entity keeps its generated id. Rename
-  # that entity and this stops resolving, because the action name was fixed
-  # when the app registered and does not follow.
+  # The list gives `notify.davids_iphone`, but the blueprint must call
+  # `notify.mobile_app_davids_iphone`. At registration, the same function makes
+  # both names from the same device name, so the second is the first with a
+  # prefix. This is true only while the notify entity keeps the ID that was made
+  # for it. If you rename that entity, this stops working, because the action
+  # name was set when the app registered and does not change.
   #
-  # The `mobile_app_` test is what lets an action name typed in before this
-  # input became a picker keep working: it is already in the target form, so
-  # it is passed through untouched rather than prefixed twice.
+  # The `mobile_app_` check lets an action name that someone typed before this
+  # input became a list continue to work. That name already has the prefix, so
+  # the blueprint uses it as it is and does not add the prefix again.
   notify_target: !input notify_target
   notify_action: >-
     {%- set name = notify_target | replace('notify.', '') -%}
@@ -348,23 +361,22 @@ variables:
                     else 'mobile_app_' ~ name) }}
   lead: !input lead_time
   icon: !input icon
-  # Empty unless a dashboard was named. The notification payloads below are
-  # built as templates rather than plain YAML so this key can be *absent*
-  # rather than present-and-empty -- a blank `url` is not obviously harmless,
-  # and this blueprint has to keep working for anyone who never builds the
-  # dashboard.
+  # Empty if no dashboard is set. The notification data below is made with
+  # templates, not plain YAML, so that this key can be *absent*, not present and
+  # empty. We do not know that an empty `url` is safe, and this blueprint must
+  # work for people who never make the dashboard.
   dashboard: !input dashboard_url
   progress: !input progress_sensor
-  # Namespaced per commute, so two directions do not dismiss each other.
+  # Each commute has its own name, so two directions do not dismiss each
+  # other.
   action_id: >-
     {{ 'NJT_ONBOARD_' ~ (sensor | replace('sensor.', '') | upper) }}
-  # The tags need namespacing for the same reason, and originally did not get
-  # it. Two automations on one phone -- outbound and return -- shared a single
-  # tag, so the one with nothing to show spent all evening clearing the tag the
-  # other was actively using, wiping a live countdown off the Lock Screen every
-  # five minutes. `clear_notification` on a tag you do not own is silent and
-  # looks like nothing happened, which is what made it read as the activity
-  # expiring on its own.
+  # The tags need their own names for the same reason. At first they did not
+  # have them. Two automations on one phone (outbound and return) used the same
+  # tag. So the automation with nothing to show cleared the tag that the other
+  # used, all evening. This removed a live countdown from the Lock Screen every
+  # five minutes. `clear_notification` on a tag that is not yours gives no error
+  # and seems to do nothing. So it looked as if the activity ended by itself.
   tag: >-
     {{ 'njt_' ~ (sensor | replace('sensor.', '') | replace('_next_favorite', '')) }}
   dismiss_tag: "{{ tag ~ '_dismiss' }}"
@@ -377,47 +389,47 @@ variables:
   radius: !input origin_radius
   origin_lat: "{{ state_attr(sensor, 'origin_latitude') }}"
   origin_lon: "{{ state_attr(sensor, 'origin_longitude') }}"
-  # How far home is from the station this commute leaves from. `distance` with
-  # a bare coordinate pair measures from Home Assistant's own home location,
-  # which is exactly the anchor wanted here.
+  # The distance from home to the origin station of this commute. `distance`
+  # with only one pair of coordinates measures from the Home Assistant home
+  # location, which is the point that we need.
   #
-  # It answers in the instance's own distance unit, not always kilometres: on a
-  # US install this is miles. Verified rather than assumed -- a station measured
-  # at 0.99 km came back as 0.61. Nothing here converts, because every distance
-  # in this gate comes from the same function and the derived radius is built
-  # from that same answer, so the comparison is consistent whichever unit it
-  # is. Only a *typed-in* number has to match the instance, which is what the
-  # input description says.
+  # It gives the result in the distance unit of the installation, not always in
+  # kilometers. On a US installation it is miles. We checked this: a station at
+  # 0.99 km gave 0.61. Nothing here converts units. All distances in this check
+  # come from the same function, and the calculated radius comes from the same
+  # result. So the comparison is correct for both units. Only a number that you
+  # *type* must use the unit of the installation. The input description says
+  # this.
   home_to_origin: >-
     {{ distance(origin_lat | float(0), origin_lon | float(0))
        if origin_lat is not none and origin_lon is not none else none }}
-  # Half the distance home sits at, floored at 2.
+  # Half of the distance to home, with a minimum of 2.
   #
-  # Halving is not arbitrary: it is the largest radius that cannot reach home,
-  # so the far end of a commute silences itself on a day worked from home
-  # without anyone choosing a number. At the near end the halving is irrelevant
-  # and the floor does the work -- a station you walk to needs a radius that
-  # still includes the house you walk from.
+  # We chose half for a reason. It is the largest radius that cannot get to
+  # home. So at the far end of a commute, the blueprint sends nothing on a day
+  # when you work from home, and nobody must choose a number. At the near end,
+  # half has no effect, and the minimum applies: a station that you walk to needs
+  # a radius that includes the house that you walk from.
   effective_radius: >-
     {{ radius | float(0) if radius | float(0) > 0
        else ([2.0, home_to_origin | float(0) / 2] | max
              if home_to_origin is not none else 0) }}
-  # Whether you are at the station this train leaves from.
+  # True if you are at the origin station of this train.
   #
-  # Standing on the platform is the least ambiguous "yes" there is, and until
-  # this existed the zone branch below could not say it: with zones configured
-  # it only ever asked whether you were inside one of them, and a station you
-  # walk to is not inside the home zone. Measured on the live instance, the
-  # morning commute had the person 36 m from the origin and 638 m from a home
-  # zone with a 100 m radius -- so the activity was cleared on the walk to the
-  # train, every morning, and the countdown vanished a few minutes before the
-  # train it was counting down to arrived.
+  # When you are on the platform, the answer is clearly "yes". Before this
+  # check existed, the zone branch below could not give that answer. With zones
+  # set, it only asked if you were in one of them, and a station that you walk
+  # to is not in the home zone. On the live installation, during the morning
+  # commute, the person was 36 m from the origin and 638 m from a home zone with
+  # a 100 m radius. So the blueprint cleared the activity on the walk to the
+  # train each morning, and the countdown went away a few minutes before the
+  # train came.
   #
-  # `effective_radius` was already the right number and was simply unreachable
-  # from that branch. At the near end its floor of 2 km covers the station and
-  # the house you left. At the far end it is half the distance home, which
-  # cannot reach home by construction, so this does not weaken the gate that
-  # keeps an evening commute quiet on a day worked from home.
+  # `effective_radius` was already the correct number, but that branch did not
+  # use it. At the near end, its minimum of 2 km includes the station and the
+  # house that you left. At the far end, it is half of the distance to home, so
+  # it cannot include home. So this does not weaken the check that stops an
+  # evening activity on a day when you work from home.
   at_origin: >-
     {%- if not presence or origin_lat is none or origin_lon is none
           or effective_radius | float(0) <= 0 -%}
@@ -426,18 +438,17 @@ variables:
     {%- set away = distance(presence, origin_lat | float(0), origin_lon | float(0)) -%}
     {{ away is not none and away <= effective_radius | float(0) }}
     {%- endif -%}
-  # Whether you are somewhere this train could still be caught from.
+  # True if you are at a place from which you can still catch this train.
   #
-  # Measured with `distance` against each zone's own radius rather than by
-  # comparing the person's state to a zone name: a person entity reports
-  # `home` for the home zone but the zone's *title* for every other one, and
-  # a device tracker reports neither reliably. Coordinates are the only thing
-  # both agree on.
+  # This uses `distance` and the radius of each zone. It does not compare the
+  # person's state with a zone name. A person entity gives `home` for the home
+  # zone, but the *title* of the zone for all other zones, and a device tracker
+  # does not give either one reliably. Both agree only on coordinates.
   #
-  # Fails open at every step. Not configured, no coordinates, or a zone that
-  # cannot be measured all come out as "yes, show it" -- a suppressed
-  # countdown is invisible, and the failure would look like the integration
-  # having nothing to say rather than a location lookup going wrong.
+  # If a step fails, the answer is "yes". If nothing is set, there are no
+  # coordinates, or a zone cannot be measured, the result is "yes, show it". You
+  # cannot see a countdown that the blueprint did not send. The problem would
+  # look as if the integration had nothing to show, not as a location error.
   nearby: >-
     {%- if not presence -%}
     true
@@ -474,27 +485,29 @@ variables:
         could-not-measure are different answers. -#}
     {{ ns.near or at_origin | bool(false) or not ns.measured }}
     {%- endif -%}
-  # Windows combine with OR (any one on is enough); days combine with AND,
-  # because each is its own reason to stay quiet -- the same as the disruption
-  # blueprint. Folded into `in_window` so every place the window already gates
-  # (the fallback train, the countdown, the arrival half) honours the day too.
+  # Windows use OR (one that is on is enough). Days use AND, because each one
+  # is a separate reason to send nothing. The disruption blueprint does the
+  # same. This is part of `in_window`, so all the places that the window already
+  # controls (the fallback train, the countdown, the arrival part) also use the
+  # day.
   in_window: >-
     {{ (not windows or windows | select('is_state', 'on') | list | count > 0)
        and (days | count == 0
             or days | select('is_state', 'on') | list | count == days | count) }}
-  # The next train out, whoever is driving it. Only consulted once the
-  # favourites are gone, and only somewhere you could board -- otherwise this
-  # is a countdown to a service leaving a station you are nowhere near.
+  # The next train, from any line. The blueprint uses it only when there are
+  # no favorite trains left, and only at a place where you can get on a train.
+  # If not, it would count down to a train that leaves from a station that is
+  # far from you.
   #
-  # The first train you could actually board, which is not the same as the
-  # first train on the board: a cancelled service stays listed, and that is the
-  # point of it being listed. Counting down to one on a Lock Screen is worse
-  # than saying nothing, because a chronometer ticking toward a departure reads
-  # as a train that is coming.
+  # It is the first train that you can get on. This is not always the first
+  # train on the board: a cancelled train stays on the board, and it is on the
+  # board so that you can see it. A countdown to a cancelled train on a Lock
+  # Screen is worse than nothing, because a countdown to a departure looks like
+  # a train that will come.
   #
-  # Empty when every upcoming departure is cancelled -- during a line
-  # suspension the honest Live Activity is no Live Activity, and the disruption
-  # blueprint is what carries that news.
+  # Empty when all the next departures are cancelled. When a line is
+  # suspended, the correct Live Activity is no Live Activity. The disruption
+  # blueprint tells you about the suspension.
   fallback_entity: >-
     {%- set rows = [sensor | replace('_next_favorite', '_next_departure'),
                     sensor | replace('_next_favorite', '_departure_2'),
@@ -516,10 +529,10 @@ variables:
   known: "{{ scheduled not in nothing }}"
   source_status: "{{ state_attr(source, 'status') or '' }}"
   delay_minutes: "{{ state_attr(source, 'delay_minutes') | int(0) }}"
-  # Effective departure time: scheduled plus known delay, unless the train has
-  # already departed. Driving `minutes_out` and the chronometer from this keeps
-  # a delayed train on the Lock Screen instead of clearing it two minutes after
-  # the timetable time while the rider is still waiting on the platform.
+  # The real departure time: the scheduled time plus the known delay, unless
+  # the train has already left. `minutes_out` and the countdown use this time.
+  # So a late train stays on the Lock Screen, and does not go away two minutes
+  # after the timetable time while you still wait on the platform.
   effective_departure: >-
     {%- set base = as_timestamp(scheduled, 0) -%}
     {{ (base + (delay_minutes * 60
@@ -528,83 +541,82 @@ variables:
   minutes_out: >-
     {{ ((effective_departure - as_timestamp(now())) / 60) | round(0) | int
        if known else 9999 }}
-  # Kept briefly past departure so the activity does not vanish the instant a
-  # train you are running for slips off the board. An unset helper is "", and
-  # is_state on "" is simply false, so leaving it empty behaves exactly as this
-  # blueprint did before the input existed.
-  # Note `in_window`. Without it the commute window only ever reset the
-  # dismissed flag, so a schedule that deliberately excludes Friday still
-  # counted down at someone working from home -- the input was named for a
-  # behaviour it did not have.
+  # This keeps the activity for a short time after departure, so that it does
+  # not go away at the moment a train that you run to catch leaves the board. A
+  # helper that is not set is "", and is_state on "" is false. So if you leave
+  # it empty, this blueprint works as it did before the input existed.
+  # Note `in_window`. Without it, the commute window only reset the dismissed
+  # flag. So a schedule that did not include Friday still showed a countdown to
+  # a person who worked from home. The input did not do what its name said.
   #
-  # Deliberately not applied to `riding` below. A window ending at 10:00 while
-  # you are aboard a train arriving at 10:30 must not take the arrival
-  # countdown with it; the same reasoning as the location gate, which is also
-  # about deciding whether to *board*, not whether you already have.
+  # This is not used for `riding` below, on purpose. If the window ends at
+  # 10:00 while you are on a train that arrives at 10:30, the arrival countdown
+  # must continue. The location check has the same reason: it decides if you
+  # will *get on* a train, not if you are on one.
   waiting: >-
     {{ known and minutes_out <= (lead | int) and minutes_out > -2
        and not is_state(boarded, 'on') and nearby | bool(false)
        and in_window }}
-  # Where the train is, once the departure board can no longer say. It drops a
-  # train the moment it leaves, so from that point the stop list is the only
-  # account of the journey -- and `sensor` has already moved on to whatever
-  # favourite comes next, which is not the train you are sitting on.
+  # The position of the train, when the departure board no longer shows it.
+  # The board removes a train when it leaves. After that, only the stop list
+  # shows the trip. Also, `sensor` already shows the next favorite train, not
+  # the train that you are on.
   progress_entity: >-
     {{ progress if progress else (sensor | replace('_next_favorite',
                                                    '_stops_away')) }}
   eta: "{{ state_attr(progress_entity, 'eta_at_destination') }}"
-  # `on_board` is the integration's own reading: origin behind the train,
-  # destination still ahead. There is no way to know you actually boarded --
-  # Home Assistant cannot see which platform you are on -- so this follows the
-  # train you were waiting for and Dismiss remains the answer if you let it go.
+  # `on_board` comes from the integration: the train has passed the origin,
+  # and has not arrived at the destination. The blueprint cannot know if you got
+  # on the train, because Home Assistant cannot see which platform you are on. So
+  # this follows the train that you waited for. If you did not get on, use
+  # Dismiss.
   #
-  # Deliberately not gated on location. Being aboard is itself the answer to
-  # "could you catch this train", and the zones that make sense for waiting --
-  # home, or the office -- are exactly the places you are *not* while riding.
-  # Applying that gate here would kill the arrival countdown the moment it
-  # became the useful half.
+  # This does not use location, on purpose. When you are on the train, you can
+  # clearly catch it. The zones for waiting (home, or the office) are the places
+  # where you are *not* when you are on the train. If this used that check, the
+  # arrival countdown would stop at the moment it became useful.
   #
-  # `in_window` IS applied, and the reasoning that once excluded it was wrong.
-  # It ran: a window ending at 10:00 must not take the arrival countdown of a
-  # train arriving at 10:30 with it. True, but it rested on `on_board` meaning
-  # "you are on this train" -- and it does not. It means the train has passed
-  # your station, which happens every weekday whether or not you were on it.
-  # So on a day off the favourite ran, left Short Hills, flipped `on_board`,
-  # and put an arrival countdown on the Lock Screen of someone who had not
-  # left the house. Observed twice.
+  # This uses `in_window`. An earlier reason for not using it was wrong. That
+  # reason was: if the window ends at 10:00, the arrival countdown of a train
+  # that arrives at 10:30 must not stop. This is true, but it assumed that
+  # `on_board` means "you are on this train". It does not. It means that the
+  # train has passed your station, and that occurs each weekday, also when you
+  # are not on it. So on a day off, the favorite train left Short Hills,
+  # `on_board` became true, and the Lock Screen of a person at home showed an
+  # arrival countdown. We saw this two times.
   #
-  # The cost is real but bounded and visible: if your window closes before
-  # your train arrives, the last of the countdown goes with it. Widen the
-  # window. That is a setting someone can find, and a silent notification on a
-  # day off is not.
+  # This has a cost, but you can see it and it is small. If your window ends
+  # before your train arrives, the end of the countdown stops. Make the window
+  # longer. You can find and change that setting. You cannot find a
+  # notification that came on a day off.
   riding: >-
     {{ state_attr(progress_entity, 'on_board') | default(false, true)
        and eta not in [none, 'unknown', 'unavailable', '']
        and not is_state(boarded, 'on')
        and in_window }}
   showing: "{{ waiting or riding }}"
-  # Whether this refresh has anything new to say.
+  # True if this update has something new to show.
   #
-  # The favourite sensor carries `status_raw`, which is the board's own
-  # countdown -- "in 23 Min" -- so it changes every single minute, and a bare
-  # state trigger fires on any attribute. Nothing on the activity renders it:
-  # the chronometer counts down on the phone, which is the entire reason this
-  # is not supposed to push once a minute. So the phone was handed a push
-  # carrying a face identical to the one already on screen, every minute, for
-  # the whole lead window.
+  # The favorite sensor has `status_raw`, which is the board's countdown, for
+  # example "in 23 Min". It changes each minute, and a state trigger with no
+  # `attribute` fires when any attribute changes. The activity does not show
+  # this value: the phone updates the countdown itself, and that is why this
+  # blueprint must not send an update each minute. Before this check, the phone
+  # got an update each minute with the same content that was already on the
+  # screen, for all of the lead time.
   #
-  # Compared against the trigger's own `from_state` rather than a remembered
-  # copy, which would need a helper the user has to create. The fields are the
-  # ones that reach the screen: anything not listed here can change freely
-  # without waking the phone.
+  # This compares with the trigger's `from_state`, not with a stored copy,
+  # because a stored copy would need a helper that the user must make. The
+  # fields are the fields that the screen shows. Other fields can change, and
+  # the phone gets no update.
   #
-  # Three cases deliberately pass straight through:
-  #   * a time-pattern refresh, which has no `from_state` -- it is what shows
-  #     the activity in the first place and what ends it;
-  #   * a trigger on some entity other than the one being rendered, which
-  #     happens when the favourite is unknown and the fallback row is showing;
-  #   * riding, where the face is built from the progress sensor and changes
-  #     on its own schedule while the favourite sits still.
+  # Three cases always continue, on purpose:
+  #   * an update from the time pattern, which has no `from_state`. It is what
+  #     shows the activity first, and what ends it;
+  #   * a trigger on an entity that is not the one on the screen. This occurs
+  #     when the favorite is unknown and the fallback train shows;
+  #   * riding. Then the content comes from the progress sensor, which changes
+  #     at different times from the favorite sensor.
   shown_fields: >-
     {{ [states(source), state_attr(source, 'train_id'),
         state_attr(source, 'track'), state_attr(source, 'signaled_track'),
@@ -627,12 +639,12 @@ variables:
   ride_next: "{{ state_attr(progress_entity, 'next_stop') or '' }}"
   ride_late: "{{ state_attr(progress_entity, 'minutes_late') | int(0) }}"
   train: "{{ state_attr(source, 'train_id') or '' }}"
-  # The board's track once it has posted one; before that, the platform the
-  # signaling system shows the train standing on, if the source carries it.
-  # The board always wins -- it is the official answer and the one the
-  # platform signs match -- and the signaled one is marked as a likelihood,
-  # however good its record, because a "3" that turns into a "4" with no
-  # warning is worse than a "3 (likely)" that does.
+  # The board's track when the board shows one. Before that, the platform
+  # where the signal system shows the train, if the source gives it. The board
+  # always has priority. It is the official track, and the platform signs show
+  # the same one. The signal track is shown as "likely", also when it is almost
+  # always correct, because a "3" that changes to "4" with no warning is worse
+  # than a "3 (likely)" that changes.
   cancelled: "{{ not riding and source_status == 'cancelled' }}"
   use_chronometer: "{{ riding or not cancelled }}"
   posted_track: "{{ state_attr(source, 'track') }}"
@@ -643,39 +655,39 @@ variables:
         (signaled_track ~ ' (likely)' if signaled_track else none)) }}
   status: "{{ state_attr(source, 'status_text') or 'Scheduled' }}"
   destination: "{{ state_attr(source, 'destination') or '' }}"
-  # How full the train is, when the board says. It only carries consist data
-  # for imminent departures -- roughly a quarter of rows -- so this is empty
-  # for most of the lead window and appears as departure nears, which is
-  # exactly when it is worth knowing.
+  # How full the train is, when the board gives it. The board gives car data
+  # only for trains that leave soon (about a quarter of the rows). So this is
+  # empty for most of the lead time, and appears near the departure, which is
+  # when it is useful.
   #
-  # `light` deliberately shows nothing: a train being empty is not something
-  # you would act on, and a line of text that is always present stops being
-  # read. Only the two levels worth reacting to say anything. Anything
-  # unrecognized, including `unknown`, falls through to empty rather than
-  # being reported as a crowding level.
+  # `light` shows nothing, on purpose. You would do nothing because a train is
+  # empty, and people stop reading a line of text that is always there. Only
+  # the two levels that you can act on show text. Any other value, also
+  # `unknown`, gives empty text, not a crowding level.
   busy: >-
     {{ {'moderate': 'Filling up', 'heavy': 'Busy'}
        .get(state_attr(source, 'crowding'), '') }}
-  # The status has to live in the title. `chronometer` replaces the message
-  # line with the countdown, and replaces critical_text too, so the title is
-  # the only text field that survives alongside a timer. An Apple Watch
-  # renders the push as an ordinary notification and shows title + message,
-  # which is why the status appeared there while the phone dropped it.
+  # The status must be in the title. `chronometer` replaces the message line
+  # with the countdown, and it also replaces critical_text. So the title is the
+  # only text field that stays next to a timer. An Apple Watch shows the push as
+  # a normal notification with the title and the message. That is why the watch
+  # showed the status and the phone did not.
   #
-  # Busyness goes last on purpose. The Dynamic Island truncates a long title,
-  # and this is the ordering in which the pieces are worth losing: which train
-  # and which track are why you are looking, the status changes whether you
-  # leave, and how full it is only changes which car you walk toward.
+  # The crowding level is last on purpose. The Dynamic Island cuts a long
+  # title, and this order puts the least important part last. The train and the
+  # track are why you look. The status tells you whether to leave. The crowding
+  # level only tells you which car to go to.
   headline: >-
     Train {{ train }}{% if track %} · Track {{ track }}{% endif %}
     {{- ' · ' ~ status if status else '' }}
     {{- ' · ' ~ busy if busy else '' }}
-  # Aboard, the three things worth a glance are which train, how much of the
-  # journey is left, and whether it is running late. Track and crowding stop
-  # mattering the moment the doors close.
+  # On the train, three things are useful: which train, how much of the trip
+  # is left, and whether it is late. The track and the crowding level are not
+  # useful after the doors close.
   #
-  # Zero stops means the destination is the next call, so it reads "Arriving"
-  # rather than "0 stops" -- the number is only useful while there is one.
+  # Zero stops means that the next stop is the destination, so the text is
+  # "Arriving" and not "0 stops". The number is useful only while it is more
+  # than zero.
   ride_headline: >-
     Train {{ ride_train }}
     {{- ' · ' ~ ('Arriving' if ride_stops | int == 0 else
@@ -683,21 +695,21 @@ variables:
         if ride_stops is not none else '' }}
     {{- ' · ' ~ ride_late ~ ' min late' if ride_late > 0 else '' }}
   activity_title: "{{ ride_headline if riding else headline }}"
-  # The countdown target. Departure while waiting, arrival once aboard -- the
-  # switch is the whole point, and it is one field.
+  # The time that the countdown goes to: the departure while you wait, the
+  # arrival when you are on the train. This change is the main purpose, and it
+  # is one field.
   #
-  # Both defaults are load-bearing. Variables are rendered on every trigger,
-  # whatever branch the actions then take, so this has to survive there being
-  # no train at all -- not merely the case where an activity is being shown.
-  # `scheduled` is `unknown` for most of the day, and for the whole of a line
-  # suspension, and `as_timestamp` raises on that rather than returning
-  # nothing:
+  # Both defaults are necessary. Variables are rendered at each trigger, for
+  # all branches of the actions. So this must work when there is no train, not
+  # only when an activity shows. `scheduled` is `unknown` for most of the day,
+  # and for all of a line suspension. `as_timestamp` raises an error on that
+  # value, and does not return nothing:
   #
   #   as_timestamp got invalid input 'unknown' ... but no default was specified
   #
-  # The zero is never sent. It exists so the render succeeds; the branch that
-  # would use it cannot run, because `showing` is false whenever `scheduled` is
-  # unknown.
+  # The zero is never sent. It is there only so that the render does not fail.
+  # The branch that would use it cannot run, because `showing` is false when
+  # `scheduled` is unknown.
   activity_when: >-
     {{ (as_timestamp(eta, 0) if riding else effective_departure) | int }}
   activity_message: >-
@@ -718,14 +730,13 @@ actions:
             value_template: >-
               {{ boarded and trigger.event.data.action == action_id }}
         sequence:
-          # Templated rather than `!input`. The helper is optional, and an
-          # empty `!input` lands in `target.entity_id` as `''`, which fails
-          # config validation -- so leaving it empty, which the input's own
-          # description invites, did not merely skip the Dismiss button: it
-          # stopped the whole automation loading. A template is resolved at
-          # run time instead, and this branch is unreachable without a helper
-          # because the notification carrying the button is only sent when one
-          # is set.
+          # A template, not `!input`. The helper is optional. An empty `!input` puts
+          # `''` in `target.entity_id`, and that fails config validation. So an empty
+          # input, which the input description permits, did not only remove the Dismiss
+          # button. It stopped the whole automation from loading. A template is resolved
+          # when the automation runs. Also, this branch cannot run without a helper,
+          # because the blueprint sends the notification with the button only when a
+          # helper is set.
           - action: input_boolean.turn_on
             target:
               entity_id: "{{ boarded }}"
@@ -734,8 +745,8 @@ actions:
               message: clear_notification
               data:
                 tag: "{{ tag }}"
-          # The button's own notification has to go too, or it sits there
-          # offering to dismiss something already gone.
+          # The notification with the button must also go away. If not, it stays and
+          # offers to dismiss an activity that is already gone.
           - action: "{{ notify_action }}"
             data:
               message: clear_notification
@@ -749,16 +760,16 @@ actions:
           - condition: template
             value_template: "{{ boarded | length > 0 }}"
         sequence:
-          # Templated for the same reason as the branch above, and guarded by
-          # this branch's own `boarded | length > 0` condition.
+          # A template for the same reason as the branch above. This branch's
+          # `boarded | length > 0` condition protects it.
           - action: input_boolean.turn_off
             target:
               entity_id: "{{ boarded }}"
 
-      # Ahead of the branch that shows, and ahead of the branch that clears.
-      # Falling through to either would be wrong: one re-pushes an identical
-      # activity, the other takes a perfectly good activity off the screen
-      # because the train has not changed in a minute.
+      # Before the branch that shows the activity and the branch that clears it.
+      # Both of those would be wrong here. The first sends the same activity again.
+      # The second removes a correct activity from the screen because the train did
+      # not change in one minute.
       - alias: Nothing about the train changed, so say nothing
         conditions:
           - condition: trigger
@@ -778,25 +789,24 @@ actions:
           - action: "{{ notify_action }}"
             data:
               title: "{{ activity_title }}"
-              # Dropped on the phone, where `chronometer` takes this line, but
-              # an Apple Watch renders the push as an ordinary notification and
-              # shows it -- so it is worth carrying the busyness here too
-              # rather than leaving the watch with only a truncated title.
+              # The phone does not show this, because `chronometer` uses this line. But an
+              # Apple Watch shows the push as a normal notification, and shows this line.
+              # So we put the crowding level here too, and the watch does not show only a
+              # cut title.
               message: "{{ activity_message }}"
-              # `chronometer` and `when` are omitted when the favourite train is
-              # cancelled so the Lock Screen never counts down to a service
-              # that is not running.
+              # `chronometer` and `when` are not sent when the favorite train is
+              # cancelled, so the Lock Screen never counts down to a train that does not
+              # run.
               #
-              # When present, `when` is an absolute Unix timestamp:
-              # `when_relative: true` would mean "seconds from now", and
-              # absolute cannot drift between this firing and the push landing.
+              # When it is sent, `when` is an absolute Unix timestamp. `when_relative: true`
+              # would mean "seconds from now". An absolute time stays correct if there is a
+              # delay between this run and the arrival of the push.
               #
-              # `interruption-level: passive` updates what is on screen without
-              # alerting; reusing `tag` alone stops stacking but still buzzes.
+              # `interruption-level: passive` updates the screen with no alert. The same
+              # `tag` alone stops a stack of notifications, but the phone still vibrates.
               #
-              # Deliberately no `url` here -- adding one stopped the Live
-              # Activity rendering at all. The tap-through lives on the
-              # companion notification below.
+              # There is no `url` here, on purpose. When we added one, the Live Activity did
+              # not show at all. The tap action is on the other notification below.
               data: >-
                 {{ {
                      'tag': tag,
@@ -806,15 +816,14 @@ actions:
                      'push': {'interruption-level': 'passive'},
                    } | combine({'chronometer': true, 'when': activity_when}
                                if use_chronometer else {}) }}
-          # The button has to ride on a separate, ordinary notification:
-          # Live Activities cannot carry actions.
+          # The button must be on a separate, normal notification, because a Live
+          # Activity cannot have actions.
           #
-          # Sent on every refresh rather than only the first. Trying to catch
-          # the first meant a narrow "is this the start of the window" test,
-          # and a refresh landing just inside it left no button at all. The
-          # same `tag` makes each send replace the last rather than stack, and
-          # `passive` keeps them from making a sound -- so repeating is free
-          # and missing one is not.
+          # This is sent at each update, not only at the first. An attempt to find the
+          # first update needed a small "is this the start of the window" check, and an
+          # update just inside it gave no button. The same `tag` makes each new
+          # notification replace the last one, and `passive` makes it silent. So it
+          # costs nothing to send it again, but a missing button is a problem.
           - if:
               - condition: template
                 value_template: "{{ boarded | length > 0 }}"
@@ -822,14 +831,14 @@ actions:
               - action: "{{ notify_action }}"
                 data:
                   title: "{{ activity_title }}"
-                  # The gesture matters and is not guessable. An action on
-                  # an iOS notification only appears on a long press, and
-                  # this notification is `passive` -- it never banners, it
-                  # goes straight to Notification Center, so there is no
-                  # moment where the button is on screen by itself. Saying
-                  # "tap" here sent people to the `url` below instead, which
-                  # opens the dashboard and looks like the dismiss silently
-                  # failing.
+                  # You must know the gesture, and you cannot guess it. iOS
+                  # shows the actions of a notification only when you press
+                  # and hold it. This notification is `passive`, so it never
+                  # shows a banner. It goes directly to Notification Center,
+                  # so the button is never on the screen by itself. When the
+                  # text said "tap", people tapped and opened the `url`
+                  # below. That opens the dashboard, and it looks as if the
+                  # dismiss failed with no error.
                   message: Hold this notification, then tap Dismiss
                   data: >-
                     {{ {
@@ -840,14 +849,14 @@ actions:
                          'actions': [{'action': action_id, 'title': 'Dismiss'}],
                        } | combine({'url': dashboard} if dashboard else {}) }}
 
-      # A refresh outside the window, or after boarding, ends the activity.
-      # Clearing a tag that is not showing is a no-op, so this needs no memory
-      # of whether one is currently live.
+      # An update outside the window, or after you get on the train, ends the
+      # activity. Clearing a tag that does not show does nothing, so this branch
+      # does not need to know if an activity shows.
       #
-      # Deliberately a branch rather than `default`. mobile_app_notification_action
-      # fires for every notification action in the system, so with a default
-      # branch someone else's button would fall through here and clear this
-      # activity.
+      # This is a branch, not `default`, on purpose.
+      # mobile_app_notification_action fires for all notification actions on the
+      # system. With a default branch, a button from a different automation would
+      # come here and clear this activity.
       - alias: Nothing to show, so end the activity
         conditions:
           - condition: trigger

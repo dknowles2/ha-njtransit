@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Choose a data source",
-        "description": "Both give the same departures and alerts. RailData is NJ Transit's documented API: it needs a free developer account from developer.njtransit.com, and at New York Penn it reports the platform from the signaling system about ten minutes before the board posts it.",
+        "description": "Both give the same departures and alerts. RailData is NJ Transit's documented API. It needs a free developer account from developer.njtransit.com. At New York Penn, it gives the platform from the signal system about ten minutes before the board shows it.",
         "menu_options": {
           "website": "njtransit.com (no account needed)",
           "raildata": "RailData API (developer account; shows tracks earlier)"
@@ -11,14 +11,14 @@
       },
       "raildata": {
         "title": "Choose a RailData account",
-        "description": "Commutes on the RailData source share an account's sign-in and daily limits. Pick one already set up, or add a new one.",
+        "description": "Commutes on the RailData source share the sign-in and the daily limits of an account. Select an account that is already set up, or add a new one.",
         "data": {
           "account": "Account"
         }
       },
       "raildata_account": {
         "title": "New RailData account",
-        "description": "The production credentials NJ Transit emailed when you registered. They are checked now and stored in a separate account entry that every commute on this account shares.",
+        "description": "The production credentials that NJ Transit sent by email when you registered. The integration checks them now, and stores them in a separate account entry that all commutes on this account share.",
         "data": {
           "username": "Username",
           "password": "Password"
@@ -26,18 +26,18 @@
       },
       "commute": {
         "title": "Add a commute",
-        "description": "Each commute is a separate entry. Add the integration again for a different destination, or for the trip home.",
+        "description": "Each commute is a separate entry. To add a different destination, or the trip home, add the integration again.",
         "data": {
           "origin": "Origin station",
           "destination": "Destination station"
         },
         "data_description": {
-          "destination": "Optional. Narrows departures to direct trains serving this station, falling back to transfers only when no direct service runs."
+          "destination": "Optional. Shows only the direct trains to this station. If no direct train runs, it shows trains that need a change."
         }
       },
       "reconfigure": {
         "title": "Change data source",
-        "description": "Switch this commute to the other API. Stations and options are kept.",
+        "description": "Change this commute to the other API. The stations and options stay the same.",
         "menu_options": {
           "website": "njtransit.com (no account needed)",
           "raildata": "RailData API (developer account; shows tracks earlier)"
@@ -45,7 +45,7 @@
       },
       "reconfigure_account": {
         "title": "Update RailData credentials",
-        "description": "Enter the current password for {username}. Every commute on this account picks it up once updated.",
+        "description": "Enter the current password for {username}. After the update, all commutes on this account use it.",
         "data": {
           "username": "Username",
           "password": "Password"
@@ -53,7 +53,7 @@
       },
       "reauth_confirm": {
         "title": "RailData credentials rejected",
-        "description": "NJ Transit no longer accepts this account's stored credentials. Enter the current password for {username} -- every commute on this account picks it up once fixed.",
+        "description": "NJ Transit no longer accepts the stored credentials of this account. Enter the current password for {username}. After the update, all commutes on this account use it.",
         "data": {
           "username": "Username",
           "password": "Password"
@@ -66,7 +66,7 @@
       "same_station": "Origin and destination must differ.",
       "unknown": "Unexpected error.",
       "invalid_auth": "NJ Transit rejected that username and password.",
-      "quota": "Today's RailData sign-in limit has been used up. Try again after midnight Eastern."
+      "quota": "All of today's RailData sign-ins are used. Try again after midnight Eastern time."
     },
     "abort": {
       "already_configured": "This commute is already set up.",
@@ -81,7 +81,7 @@
     "step": {
       "init": {
         "title": "Commute options",
-        "description": "The destination is part of this entry's identity and cannot be changed here. Add another commute instead.",
+        "description": "The destination is part of the identity of this entry, so you cannot change it here. To use a different destination, add another commute.",
         "data": {
           "departure_interval": "Departure board poll interval",
           "status_interval": "Service alert poll interval",
@@ -91,15 +91,15 @@
           "favorite_trains": "Favorite trains"
         },
         "data_description": {
-          "departure_interval": "NJ Transit caches responses for 30 seconds, so polling faster gains nothing.",
-          "lookahead": "Departures beyond this window are ignored by the disruption sensor.",
-          "favorite_trains": "Train numbers you usually catch, e.g. 6662. Leave empty if you do not track specific trains.",
-          "status_interval": "On the RailData source, the alert feed is polled per account at a fixed interval rather than this one -- see Choosing a data source in the README."
+          "departure_interval": "NJ Transit keeps each response for 30 seconds, so a shorter interval gives no new data.",
+          "lookahead": "The disruption sensor ignores departures later than this.",
+          "favorite_trains": "The numbers of the trains that you usually take, for example 6662. Leave empty if you do not follow specific trains.",
+          "status_interval": "On the RailData source, the integration polls the alert feed for each account at a fixed interval, and does not use this value. See Choosing a data source in the README."
         }
       }
     },
     "abort": {
-      "account_no_options": "Options are configured per commute, not on the RailData account."
+      "account_no_options": "Each commute has its own options. The RailData account has no options."
     }
   },
   "entity": {
