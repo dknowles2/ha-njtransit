@@ -287,13 +287,13 @@ run "the route refreshes a day after setup rather than in the morning" \
 
 run "the Live Activity ignores the signaled track" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
-  "       (signaled_track ~ ' (likely)' if signaled_track else none) }}" \
-  "       none }}"
+  "        (signaled_track ~ ' (likely)' if signaled_track else none)) }}" \
+  "        none) }}"
 
 run "the Live Activity shows the signaled track as posted" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
-  "       (signaled_track ~ ' (likely)' if signaled_track else none) }}" \
-  "       (signaled_track if signaled_track else none) }}"
+  "        (signaled_track ~ ' (likely)' if signaled_track else none)) }}" \
+  "        (signaled_track if signaled_track else none)) }}"
 
 run "a signaled track appearing is not news to the Live Activity" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
@@ -334,8 +334,8 @@ run "alert matching stops normalizing the board id" \
 
 run "blueprint: as_timestamp loses its default" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
-  "as_timestamp(scheduled, 0)) | int }}" \
-  "as_timestamp(scheduled)) | int }}"
+  "{%- set base = as_timestamp(scheduled, 0) -%}" \
+  "{%- set base = as_timestamp(scheduled) -%}"
 
 run "blueprint: fallback stops skipping cancelled trains" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
@@ -377,10 +377,10 @@ run "blueprint: an unset helper breaks config validation" \
 
 run "blueprint: the activity interrupts on every update again" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
-  "                push:
-                  interruption-level: passive" \
-  "                push:
-                  interruption-level: active"
+  "                     'push': {'interruption-level': 'passive'},
+                   } | combine({'chronometer'" \
+  "                     'push': {'interruption-level': 'active'},
+                   } | combine({'chronometer'"
 
 run "blueprint: the board's own countdown pushes again" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
@@ -487,9 +487,13 @@ run_card "card: the signal outranks the board" \
   frontend/src/pills.ts \
   '  if (departure.track) {
     return { text: `Track ${departure.track}`, tone: "accent" };
+  }' \
+  '  if (departure.signaledTrack) {
+    return { text: `Track ${departure.signaledTrack} (likely)`, tone: "accent" };
   }
-  // The signaling system' \
-  '  // The signaling system'
+  if (departure.track) {
+    return { text: `Track ${departure.track}`, tone: "accent" };
+  }'
 
 run_card "card: the crowding hint fires when nothing differs" \
   frontend/src/pills.ts \
