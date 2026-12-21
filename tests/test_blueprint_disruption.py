@@ -255,6 +255,47 @@ async def test_nothing_is_sent_outside_the_commute_window(
     assert alerts == []
 
 
+async def test_nothing_is_sent_on_a_day_off(
+    hass: HomeAssistant, alerts: list[ServiceCall]
+) -> None:
+    """A holiday cancellation is not news to someone staying home."""
+    hass.states.async_set("binary_sensor.workday", "off")
+    await install(hass, commute_day=["binary_sensor.workday"])
+    set_reasons(hass, [])
+    await hass.async_block_till_done()
+
+    set_reasons(hass, [CANCELLED])
+    await hass.async_block_till_done()
+
+    assert alerts == []
+
+
+async def test_every_commute_day_entity_must_be_on(
+    hass: HomeAssistant, alerts: list[ServiceCall]
+) -> None:
+    """Several day entities combine with AND, unlike windows.
+
+    Each is its own reason to stay quiet -- a public holiday, a day off, a
+    trip -- so a workday that is also a vacation day must stay silent.
+    """
+    hass.states.async_set("binary_sensor.workday", "on")
+    hass.states.async_set("input_boolean.day_off", "off")
+    await install(hass, commute_day=["binary_sensor.workday", "input_boolean.day_off"])
+    set_reasons(hass, [])
+    await hass.async_block_till_done()
+
+    set_reasons(hass, [CANCELLED])
+    await hass.async_block_till_done()
+    assert alerts == []
+
+    hass.states.async_set("input_boolean.day_off", "on")
+    set_reasons(hass, [])
+    await hass.async_block_till_done()
+    set_reasons(hass, [CANCELLED])
+    await hass.async_block_till_done()
+    assert messages(alerts) == [CANCELLED]
+
+
 async def test_an_unset_window_does_not_block_everything(
     hass: HomeAssistant, alerts: list[ServiceCall]
 ) -> None:

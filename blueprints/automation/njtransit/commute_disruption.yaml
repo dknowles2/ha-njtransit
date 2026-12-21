@@ -72,6 +72,21 @@ blueprint:
           multiple: true
           filter:
             - domain: schedule
+    commute_day:
+      name: Only on commute days
+      description: >
+        Optional. An on/off entity, such as a Workday sensor or a template
+        binary sensor, that is `on` on days you actually commute, so a
+        holiday or a day off stays quiet. With several, all must be `on`.
+        Leave empty to alert every day the window allows.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - binary_sensor
+                - input_boolean
     notification_action:
       name: Actions
       description: >
@@ -90,6 +105,7 @@ triggers:
 
 variables:
   windows: !input commute_window
+  days: !input commute_day
   commute_name: >-
     {{ state_attr(trigger.entity_id, 'friendly_name')
        | default(trigger.entity_id, true)
@@ -165,5 +181,12 @@ conditions:
     value_template: >-
       {{ windows | count == 0
          or windows | select('is_state', 'on') | list | count > 0 }}
+  # Days combine with AND, unlike windows: each is a separate reason to stay
+  # quiet (a holiday, a day off, a trip), so any one of them off is enough.
+  # Empty again means "no restriction".
+  - condition: template
+    value_template: >-
+      {{ days | count == 0
+         or days | select('is_state', 'on') | list | count == days | count }}
 
 actions: !input notification_action
