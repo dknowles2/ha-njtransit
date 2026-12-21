@@ -532,12 +532,18 @@ whether to run for a connection.
 activity is sent only while it is on. Leave it empty and there is no time
 gating at all.
 
-This is the only thing that can tell a day off from a commute, and it is worth
-being clear why location cannot. On a working-from-home morning you are at
-home — which is exactly where you would be if you *were* about to catch the
-train. No radius and no zone can separate those two, because they are the same
-place. A schedule that runs Tuesday to Thursday simply says nothing on a
+This and **Only on commute days** are what tell a day off from a commute, and
+it is worth being clear why location cannot. On a working-from-home morning you
+are at home — which is exactly where you would be if you *were* about to catch
+the train. No radius and no zone can separate those two, because they are the
+same place. A schedule that runs Tuesday to Thursday simply says nothing on a
 Friday.
+
+A schedule is the same every week, though, so a working-from-home Tuesday or a
+holiday still falls inside it. **Only on commute days** takes on/off entities —
+a Workday sensor, or a template binary sensor reading a work-location calendar
+— that must all be `on` for the activity to be sent, the same input the
+disruption blueprint has. It gates the arrival countdown too.
 
 The window's end also resets the dismissed flag, which is what it did before
 it gated anything. If you set a schedule expecting notifications outside it,

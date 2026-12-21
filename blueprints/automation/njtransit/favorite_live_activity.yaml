@@ -219,11 +219,11 @@ blueprint:
         no time gating happens at all.
 
 
-        This is the only thing that can tell a day off from a commute. Location
-        cannot: on a working-from-home morning you are at home, which is
-        exactly where you would be if you *were* about to catch the train, so
-        no radius or zone can separate the two. A schedule that runs Tuesday to
-        Thursday simply says nothing on a Friday.
+        This, with **Only on commute days** below, is what tells a day off
+        from a commute. Location cannot: on a working-from-home morning you
+        are at home, which is exactly where you would be if you *were* about
+        to catch the train, so no radius or zone can separate the two. A
+        schedule that runs Tuesday to Thursday simply says nothing on a Friday.
 
 
         Its end also resets the dismissed flag. Without a schedule that happens
@@ -242,6 +242,26 @@ blueprint:
           multiple: true
           filter:
             - domain: schedule
+    commute_day:
+      name: Only on commute days
+      description: >
+        Optional. An on/off entity, such as a Workday sensor or a template
+        binary sensor, that is `on` on days you actually commute, so a
+        holiday or a working-from-home day stays quiet even inside the commute
+        window. With several, all must be `on`. Leave empty to send the
+        activity every day the window allows.
+
+
+        Like the window, it gates the arrival countdown too, and it does not
+        stop the dismissed flag from being reset when the window ends.
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain:
+                - binary_sensor
+                - input_boolean
     icon:
       name: Icon
       description: Material Design Icon slug shown on the activity.
@@ -352,6 +372,7 @@ variables:
   presence: !input presence_entity
   zones: !input presence_zones
   windows: !input commute_window
+  days: !input commute_day
   any_train: !input follow_any_train
   radius: !input origin_radius
   origin_lat: "{{ state_attr(sensor, 'origin_latitude') }}"
@@ -453,8 +474,14 @@ variables:
         could-not-measure are different answers. -#}
     {{ ns.near or at_origin | bool(false) or not ns.measured }}
     {%- endif -%}
+  # Windows combine with OR (any one on is enough); days combine with AND,
+  # because each is its own reason to stay quiet -- the same as the disruption
+  # blueprint. Folded into `in_window` so every place the window already gates
+  # (the fallback train, the countdown, the arrival half) honours the day too.
   in_window: >-
-    {{ not windows or windows | select('is_state', 'on') | list | count > 0 }}
+    {{ (not windows or windows | select('is_state', 'on') | list | count > 0)
+       and (days | count == 0
+            or days | select('is_state', 'on') | list | count == days | count) }}
   # The next train out, whoever is driving it. Only consulted once the
   # favourites are gone, and only somewhere you could board -- otherwise this
   # is a countdown to a service leaving a station you are nowhere near.
