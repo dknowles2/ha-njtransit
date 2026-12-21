@@ -441,7 +441,15 @@ The letter after the number is `A`, `B` or absent -- the letterless form is one 
 eight and was missed for the first week, at the cost of thirteen minutes of warning on the
 one train it was checked against. Only circuits ending `TK` are track circuits; `R`, `P`,
 `N`, `UP`, `DP` are route and points indications a train waits on at a signal and decode
-to nothing. Written as a
+to nothing -- except `AA-145R`, which is where the feed reports a set standing on
+**platform 1**. It never reports one on `AA-A210TK`, the circuit the formula gives, so
+until 2026-12 track 1 was four fifths uncovered while tracks 2 to 4 were about one fifth.
+Over 72 weekdays (2026-09-10 to 2026-12-18), 1,079 of the 1,094 departures standing on
+`AA-145R` when the board first posted left from 1, and no eastbound train was ever
+reported on it. Decoding it lifted coverage from 69% to 78% of posted departures at an
+unchanged 99.5% accuracy, with a median head start of 17.5 minutes on the departures it
+added. The routes a set crosses leaving platform 1 (`AA-143R`, `AA-139R`, ...) still decode
+to nothing, because by then it has left. Written as a
 hypothesis against five pairs on the first night, confirmed on the next ten, and holding at
 **229 of 231** board postings over the following days. Against the board's median
 posting at T-10, the signal shows the set on its platform at a median of 18 minutes
@@ -452,6 +460,15 @@ which is usually still in the throat, and polling faster does not change that (m
 10-second and 30-second intervals on consecutive weekdays, 7% and 10% of morning-rush
 arrivals caught on a platform). That is the feed's limit, and the throat-to-platform map
 that would lift it is future work.
+
+**The arrival platform is not predictable from the train number.** Checked in #130 over
+the same 72 weekdays, leave-one-day-out against a 60% bar set in advance: the
+commonest platform for each inbound train number got 27% top-1, which is exactly the
+base rate of always guessing platform 8. Even in-sample, a train lands on its own commonest
+platform only 35% of the time, and the tier of the most consistent trains reaches 56% on 5%
+of arrivals. Feeding that prior through each departure's usual inbound set got 5% on the
+departures the signal misses, because the arrivals the feed can see are mostly on 8 and 11
+and the departures it misses were mostly on track 1. Do not re-run it.
 
 `getVehicleData` lists only trains that have moved in the last five minutes, so a set
 standing on its platform drops out of the feed while it waits and reappears when it boards.

@@ -20,7 +20,8 @@ pairs on the first night, confirmed on the next ten it had never seen, and
 holding at 229 of 231 board postings over the following days. Only circuits
 ending ``TK`` are track circuits; the rest (``R``, ``P``, ``N``, ``UP``,
 ``DP`` ...) are route and points indications a train may sit on while it
-waits at a signal, and decode to nothing.
+waits at a signal, and decode to nothing -- with one exception, ``AA-145R``,
+which is where the feed reports a set standing on platform 1.
 
 Stations without an entry in :data:`DECODERS` decode to nothing, which is
 the honest answer rather than a wrong one. Adding a station means recording
@@ -44,9 +45,22 @@ _PENN_A_SERIES = re.compile(r"-A(\d\d)\dTK$")
 # does not describe, not a platform nobody has heard of.
 _PENN_PLATFORMS = range(1, 22)
 
+# Circuits outside the formula that the feed reports a set standing on.
+#
+# `AA-145R` reads as a route indication, and by the `TK` rule it decoded to
+# nothing, but it is where a set waiting on platform 1 is reported: a train
+# leaving from 1 is usually on it when the board posts and is never seen on
+# `AA-A210TK` at all. That is why track 1 was four fifths uncovered while 2
+# to 4 were about one fifth. Over 72 weekdays from 2026-09-10, 1,079 of the
+# 1,094 departures standing on it at the board's first posting left from 1,
+# and no eastbound train was ever reported on it (#130 has the numbers).
+_PENN_EXCEPTIONS = {"AA-145R": "1"}
+
 
 def _penn(circuit: str) -> str | None:
     """Return the platform a New York Penn circuit stands for."""
+    if circuit in _PENN_EXCEPTIONS:
+        return _PENN_EXCEPTIONS[circuit]
     found = _PENN_AJO.search(circuit) or _PENN_A_SERIES.search(circuit)
     if not found:
         return None
