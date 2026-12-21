@@ -1,35 +1,37 @@
 """Client for NJ Transit's RailData API.
 
-RailData is the documented, registration-gated API behind DepartureVision:
-``https://raildata.njtransit.com/api/TrainData``. Every call is a form POST
-carrying a token that ``getToken`` issues in exchange for a developer
-account's username and password. Compared with the website's GraphQL
-endpoint it is sturdier -- documented, versioned, with a compatibility
-promise -- and it carries one thing the website cannot: ``getVehicleData``,
-the signaling system's view of where every train is standing, which at New
-York Penn says which platform a departure will leave from some ten minutes
-before the board does (SPEC 2.9).
+RailData is the documented API that DepartureVision uses, and it needs a
+registered account: ``https://raildata.njtransit.com/api/TrainData``. Each
+call is a form POST with a token. ``getToken`` gives the token for the
+username and password of a developer account. This API is more reliable than
+the website's GraphQL endpoint: it is documented, it has versions, and NJ
+Transit promises to keep it compatible. It also gives one thing that the
+website cannot: ``getVehicleData``, the signal system's data about where each
+train is. At New York Penn, this tells which platform a departure will leave
+from about ten minutes before the board does (SPEC §2.9).
 
-Three limits shape the design, all from the documentation:
+Three limits from the documentation control the design:
 
-* **``getToken`` may be called ten times a day**, and a token lasts 24
-  hours. So the token is held in memory *and* handed to an injected store
-  that survives restarts, and a fresh one is requested only when the held
-  one is a day old or the API says it is invalid. A Home Assistant that
-  restarts eleven times in a day must not lock itself out until midnight.
-* **``getStationSchedule`` may be called five times a day.** It is the only
-  source of a station's full day, which the route coordinator needs, so
-  each station-day fetched is kept in the same store and never fetched
-  twice. Two commutes between the same two stations cost two calls a day,
-  restarts included.
-* **Realtime calls are capped at 40,000 a day.** A board poll a minute is
-  1,440; a signaling poll beside it doubles that. Comfortable, but not
-  something to spend on faster polling than the feed refreshes.
+* **You can call ``getToken`` ten times a day**, and a token is valid for 24
+  hours. So the client keeps the token in memory *and* gives it to a store
+  that the caller supplies, which keeps it after a restart. The client asks
+  for a new token only when the token is one day old, or when the API says
+  that it is not valid. If Home Assistant restarts eleven times in one day,
+  it must not lock itself out until midnight.
+* **You can call ``getStationSchedule`` five times a day.** It is the only
+  source of the full day of a station, which the route coordinator needs. So
+  the client keeps each station-day in the same store, and never downloads
+  it two times. Two commutes between the same two stations cost two calls a
+  day, also with restarts.
+* **Live-data calls have a limit of 40,000 a day.** One board poll each
+  minute is 1,440 calls. A signal poll with it makes this two times larger.
+  That is well below the limit, but do not poll faster than the feed
+  updates.
 
-Credentials are held only on this object. They are never logged, never put
-in an exception message, and never written anywhere by this module; the
-integration keeps them in the config entry the way Home Assistant keeps
-every integration's credentials.
+Only this object holds the credentials. This module never logs them, never
+puts them in an exception message, and never writes them to any place. The
+integration keeps them in the config entry, as Home Assistant does for the
+credentials of all integrations.
 """
 
 from __future__ import annotations
@@ -84,16 +86,16 @@ ENDPOINT = "https://raildata.njtransit.com/api/TrainData"
 DEFAULT_TIMEOUT = 30.0
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
-# A token is good for 24 hours. Renewing an hour early keeps a poll from
-# landing on an expired one and spending a retry.
+# A token is valid for 24 hours. The client gets a new one an hour early, so
+# that a poll does not use an expired token and need a second try.
 TOKEN_LIFETIME = timedelta(hours=23)
 
-# How long the station list is trusted before being fetched again. Stations
-# open on the order of years.
+# How long the client uses the station list before it downloads it again.
+# New stations open only after many years.
 STATION_LIST_LIFETIME = timedelta(hours=24)
 
-# Station-days older than this are dropped from the store. Yesterday's is
-# kept because a service day runs past midnight (SPEC 2.9).
+# The client removes station-days older than this from the store. It keeps
+# yesterday, because a service day continues after midnight (SPEC §2.9).
 SCHEDULE_RETENTION = timedelta(days=1)
 
 _STORE_TOKEN = "token"
@@ -103,26 +105,26 @@ _CODE_RE = re.compile(r"^[A-Z]{2}$")
 
 
 class RailDataStore(Protocol):
-    """Where the client keeps what it must not fetch twice.
+    """Where the client keeps the data that it must not download two times.
 
-    Injected rather than owned, because persistence is the framework's job
-    and this package must not import Home Assistant. The integration backs
-    it with a :class:`homeassistant.helpers.storage.Store`; tests back it
-    with a dict.
+    The caller gives the store, and the client does not own it. Storage is
+    the job of the framework, and this package must not import Home
+    Assistant. The integration uses a
+    :class:`homeassistant.helpers.storage.Store`. Tests use a dict.
     """
 
     async def load(self) -> dict[str, Any] | None:
-        """Return what was last saved, or ``None`` the first time."""
+        """Return the last saved data, or ``None`` the first time."""
 
     async def save(self, data: dict[str, Any]) -> None:
-        """Persist ``data``, replacing what was saved before."""
+        """Save ``data``, and replace the data saved before."""
 
 
 class RailDataClient:
     """Talks to NJ Transit's RailData API.
 
-    Presents the same surface as :class:`~.client.NJTransitClient` -- see
-    :class:`~.source.RailSource` -- so the integration can use either.
+    It has the same methods as :class:`~.client.NJTransitClient` (see
+    :class:`~.source.RailSource`), so the integration can use either one.
     """
 
     def __init__(
@@ -137,15 +139,18 @@ class RailDataClient:
     ) -> None:
         """Initialize the client.
 
-        :param session: Session to use. Injected rather than created so this
-            module stays free of any framework's lifecycle.
-        :param username: RailData developer account username.
-        :param password: RailData developer account password.
-        :param store: Where to keep the token and fetched schedules across
-            restarts. Without one, both live only as long as this object.
-        :param timeout: Per-request timeout in seconds.
-        :param endpoint: The API base, overridable for the test environment
-            NJ Transit asks developers to use first.
+        :param session: The session to use. The caller gives it, and this
+            module does not make it, so this module does not depend on the
+            lifecycle of a framework.
+        :param username: Username of the RailData developer account.
+        :param password: Password of the RailData developer account.
+        :param store: Where to keep the token and the downloaded schedules
+            after a restart. Without a store, they exist only while this
+            object exists.
+        :param timeout: The timeout for each request, in seconds.
+        :param endpoint: The base URL of the API. You can change it for the
+            test environment, which NJ Transit tells developers to use
+            first.
         """
         self._session = session
         self._username = username
@@ -167,14 +172,14 @@ class RailDataClient:
         self._schedule_lock = asyncio.Lock()
 
         self._platforms: dict[tuple[str, str, datetime], str] = {}
-        """The last platform the signaling system showed each departure on,
+        """The last platform where the signal system showed each departure,
         by station, train number and scheduled departure. See
         :meth:`_signaled`."""
 
-    # -- persistence -------------------------------------------------------
+    # -- storage -------------------------------------------------------------
 
     async def _stored(self) -> dict[str, Any]:
-        """Return the persisted state, loading it on first use."""
+        """Return the saved state. Load it the first time."""
         async with self._data_lock:
             if self._data is None:
                 loaded = await self._store.load() if self._store else None
@@ -182,7 +187,7 @@ class RailDataClient:
             return self._data
 
     async def _persist(self) -> None:
-        """Write the persisted state back, if there is somewhere to write."""
+        """Save the state again, if there is a store."""
         if self._store is None:
             return
         async with self._data_lock:
@@ -193,16 +198,17 @@ class RailDataClient:
     # -- tokens --------------------------------------------------------------
 
     def _token_usable(self, issued: datetime | None) -> bool:
-        """Whether a token issued at ``issued`` should still be presented."""
+        """Whether a token made at ``issued`` is still good to use."""
         return issued is not None and now_local() - issued < TOKEN_LIFETIME
 
     async def _token_for_request(self) -> str:
-        """Return a token, requesting one only when nothing held will do."""
+        """Return a token. Request a new one only if the current one is not usable."""
         if self._token and self._token_usable(self._token_issued):
             return self._token
 
         async with self._token_lock:
-            # Re-check under the lock: a concurrent caller may have renewed.
+            # Check again while the lock is held. A different caller at the
+            # same time can have got a new token.
             if self._token and self._token_usable(self._token_issued):
                 return self._token
 
@@ -217,13 +223,13 @@ class RailDataClient:
             return await self._request_token()
 
     async def _request_token(self) -> str:
-        """Exchange the credentials for a new token. Costs one of ten a day."""
+        """Get a new token with the credentials. This uses one of ten a day."""
         payload = await self._post(
             "getToken", {"username": self._username, "password": self._password}
         )
         if payload is None:
-            # The documented answer for a missing username, password or
-            # account. Not retryable, so not a connection error.
+            # The documented answer when the username, password or account
+            # is wrong. Do not try again, so this is not a connection error.
             raise NJTransitAuthError("getToken returned nothing for these credentials")
         if not isinstance(payload, dict):
             raise NJTransitAPIError(
@@ -246,7 +252,7 @@ class RailDataClient:
         return token
 
     async def _discard_token(self, failed_token: str) -> None:
-        """Forget a token the API has declared invalid, if it is still current."""
+        """Remove a token that the API rejected, if it is still the current one."""
         async with self._token_lock:
             if self._token != failed_token:
                 return
@@ -256,15 +262,16 @@ class RailDataClient:
                 await self._persist()
 
     async def authenticate(self, *, fresh: bool = False) -> None:
-        """Confirm the credentials work.
+        """Make sure that the credentials work.
 
-        :param fresh: Exchange the credentials now, even if a usable token is
-            held. A held token proves nothing about a *newly entered*
-            password, so a config flow asks for this; setup does not, and
-            rides on whatever the store has.
-        :raise NJTransitAuthError: They do not.
-        :raise NJTransitQuotaError: Today's token requests are used up.
-        :raise NJTransitConnectionError: The API was unreachable.
+        :param fresh: Get a token with the credentials now, also if the
+            client has a token that it can use. A stored token does not prove
+            that a *new* password is correct. So a config flow uses this.
+            Setup does not use it, and uses the token in the store.
+        :raise NJTransitAuthError: The credentials do not work.
+        :raise NJTransitQuotaError: All of today's token requests are used.
+        :raise NJTransitConnectionError: The client could not connect to the
+            API.
         """
         if not fresh:
             await self._token_for_request()
@@ -275,10 +282,10 @@ class RailDataClient:
     # -- transport -----------------------------------------------------------
 
     async def _post(self, method: str, form: dict[str, str]) -> Any:
-        """POST a form and return the decoded JSON body.
+        """Send a form with POST, and return the decoded JSON body.
 
-        :raise NJTransitConnectionError: The endpoint was unreachable or
-            answered with something that was not JSON.
+        :raise NJTransitConnectionError: The client could not connect to the
+            endpoint, or the answer was not JSON.
         """
         try:
             async with self._session.post(
@@ -286,8 +293,8 @@ class RailDataClient:
                 data=form,
                 timeout=self._timeout,
             ) as response:
-                # Errors come back as JSON with a 200, so read the body
-                # before deciding anything.
+                # Errors come back as JSON with status 200. So read the body
+                # before you decide anything.
                 return await _read_json(response, method)
         except aiohttp.ClientError as err:
             raise NJTransitConnectionError(
@@ -301,14 +308,15 @@ class RailDataClient:
             ) from err
 
     async def _call(self, method: str, **form: str) -> Any:
-        """Run a token-bearing call and return its payload.
+        """Run a call that needs a token, and return its data.
 
-        A token the API declares invalid is discarded and replaced once. Any
-        other error message is raised as-is, and a null body -- the
-        documented answer to an empty token -- is treated the same way as
-        the website's null payload: not found.
+        If the API says that a token is not valid, the client removes it and
+        gets a new one, one time only. The client raises all other error
+        messages with no change. A null body is the documented answer to an
+        empty token. The client treats it the same as null data from the
+        website: not found.
 
-        :raise NJTransitQuotaError: A daily limit was hit.
+        :raise NJTransitQuotaError: A daily limit was reached.
         :raise NJTransitAPIError: The API answered with an error message.
         :raise NJTransitNotFoundError: The payload was null.
         """
@@ -332,18 +340,18 @@ class RailDataClient:
     def remember(self, title: str, code: str) -> None:
         """Record that ``title`` is station ``code``.
 
-        A config entry stores both the title it was set up with and the
-        two-character code, and the code is the same identifier the website
-        uses. Telling the client up front means a commute set up against the
-        website's spelling (``Short Hills Station``) resolves without a
-        station-list fetch, and without depending on the fuzzy match below.
+        A config entry stores the title from setup and the two-character
+        code. The website uses the same code. If the client gets this pair
+        first, it can find a commute that was set up with the website's
+        spelling (``Short Hills Station``) with no station list download, and
+        without the approximate match below.
         """
         self._codes[title.strip().casefold()] = code.strip().upper()
 
     async def _code_for(self, station: str) -> str:
-        """Resolve a station title, or a code, to its two-character code.
+        """Find the two-character code for a station title or a code.
 
-        :raise NJTransitNotFoundError: Nothing matched.
+        :raise NJTransitNotFoundError: No station matched.
         """
         key = station.strip().casefold()
         if key in self._codes:
@@ -357,7 +365,7 @@ class RailDataClient:
                 self._codes[key] = candidate.penta_id
                 return candidate.penta_id
         # The website's list says "Short Hills Station" where this API says
-        # "Short Hills"; compare on the words that distinguish stations.
+        # "Short Hills". So compare the words that identify the stations.
         for candidate in stations:
             if _same_station(candidate.title, station) and _same_station(
                 station, candidate.title
@@ -369,27 +377,27 @@ class RailDataClient:
     # -- the source interface ------------------------------------------------
 
     async def system_status(self) -> tuple[SystemAlert, ...]:
-        """Return every current rail service message.
+        """Return all rail service messages now.
 
-        ``getStationMSG`` with neither a station nor a line is read as the
-        whole feed. RailData carries live messages only, so nothing here is
-        ever a planned advisory.
+        ``getStationMSG`` with no station and no line gives the whole feed.
+        RailData has only live messages, so no message here is a planned
+        advisory.
         """
         payload = await self._call("getStationMSG", station="", line="")
         return parse_messages(payload if isinstance(payload, list) else None)
 
     async def departures(self, station: str) -> DepartureBoard:
-        """Return a station's departure board.
+        """Return the departure board of a station.
 
-        At a station whose track circuits are decoded, the signaling feed is
-        read beside the board and any departure it shows standing on a
-        platform gets that platform as ``signaled_track``. A failure there
-        costs the signal, never the board: the board is the product and the
-        signal is the bonus.
+        At a station with a track circuit decoder, the client also reads the
+        signal feed. If the feed shows a departure at a platform, the client
+        sets that platform as ``signaled_track``. If the signal feed fails,
+        the client loses only the signal, never the board. The board is the
+        main data, and the signal is extra.
 
         :param station: A title from :meth:`stations`, a title the client
             was told about with :meth:`remember`, or a two-character code.
-        :raise NJTransitNotFoundError: The station was not recognized.
+        :raise NJTransitNotFoundError: The client did not know the station.
         """
         code = await self._code_for(station)
         payload = await self._call("getTrainSchedule19Rec", station=code, line="")
@@ -430,19 +438,20 @@ class RailDataClient:
         departure: Departure,
         sightings: tuple[Sighting, ...] | None,
     ) -> str | None:
-        """Return the platform the signaling system has this train on.
+        """Return the platform where the signal system shows this train.
 
-        The feed lists only trains that have moved in the last five minutes,
-        so a set standing on its platform drops out of it while it waits and
-        reappears when it boards. A sighting is therefore *remembered* per
-        train and run, and kept while the train is absent from the feed. It
-        is replaced when the train is seen on another platform, and cleared
-        when the train is seen anywhere that is not a platform -- it has
-        moved off, and the last platform is no longer where it is. A feed
-        that could not be read changes nothing.
+        The feed shows only trains that moved in the last five minutes. So a
+        train that waits at its platform disappears from the feed, and comes
+        back when it starts boarding. For this reason, the client
+        *remembers* each platform for each train and trip, and keeps it
+        while the train is not in the feed. If the client sees the train at a
+        different platform, it uses the new platform. If it sees the train at
+        a place that is not a platform, it clears the value, because the
+        train has moved away. If the client cannot read the feed, it changes
+        nothing.
 
-        Remembered sightings are dropped once the train leaves the board,
-        which is what bounds the memory: nineteen rows at most.
+        The client forgets a platform when the train leaves the board. This
+        limits the memory to nineteen rows.
         """
         key = (code, departure.train_id, departure.scheduled)
         if sightings is not None:
@@ -457,17 +466,18 @@ class RailDataClient:
         return self._platforms.get(key)
 
     def _forget_departed(self, code: str, board: DepartureBoard) -> None:
-        """Drop remembered platforms for trains no longer on this board."""
+        """Forget the platforms of trains that are no longer on this board."""
         current = {(code, d.train_id, d.scheduled) for d in board.departures}
         for key in list(self._platforms):
             if key[0] == code and key not in current:
                 del self._platforms[key]
 
     async def stations(self) -> tuple[Station, ...]:
-        """Return the station list, one row per station.
+        """Return the station list, with one row for each station.
 
-        Cached for a day. Unlike the website's list this one carries no
-        alias rows, so it is already one entry per station.
+        The client keeps it for one day. This list, unlike the website's
+        list, has no extra rows for the same station, so it already has one
+        entry for each station.
         """
         fetched = self._stations_fetched
         if self._stations and fetched and now_local() - fetched < STATION_LIST_LIFETIME:
@@ -480,20 +490,20 @@ class RailDataClient:
         return stations
 
     async def train_lines(self) -> tuple[RailLine, ...]:
-        """Return every rail line.
+        """Return all rail lines.
 
-        RailData publishes its lines as an appendix rather than an endpoint,
-        so this is a table. The codes are the website alert feed's, which
-        keeps the alert sensors' line matching identical across sources.
+        RailData publishes its lines in an appendix, not as an endpoint, so
+        this is a table. The codes are the codes of the website's alert feed.
+        So the alert sensors match lines in the same way for both sources.
         """
         return LINES
 
     async def train_run(self, train: str) -> TrainRun:
-        """Return where a train is along its route.
+        """Return where a train is on its route.
 
-        :raise NJTransitNotFoundError: The train is not running today. The
-            endpoint answers an unknown or idle train with an empty stop
-            list, and does not distinguish the two.
+        :raise NJTransitNotFoundError: The train does not run today. For an
+            unknown train and for a train that is not running, the endpoint
+            gives an empty stop list. It does not tell the difference.
         """
         payload = await self._call("getTrainStopList", train=train)
         run = parse_train_run(train, payload if isinstance(payload, dict) else None)
@@ -507,13 +517,13 @@ class RailDataClient:
         destination: str,
         on: date | None = None,
     ) -> tuple[ScheduledTrip, ...]:
-        """Return every direct train between two stations for a day.
+        """Return all direct trains between two stations on one day.
 
-        Built by joining the two stations' schedules on train number, which
-        finds one-seat rides only (SPEC 2.9). The schedule for a day is
-        published from that day's midnight, so asking about tomorrow returns
-        nothing rather than spending one of five daily calls on an answer
-        the API does not have yet.
+        The client joins the schedules of the two stations by train number.
+        This finds only direct trains (SPEC §2.9). NJ Transit publishes the
+        schedule of a day at midnight of that day. So a request for tomorrow
+        returns nothing. It does not use one of the five calls each day for
+        an answer that the API does not have yet.
 
         :param on: Service date, defaulting to today.
         """
@@ -531,7 +541,7 @@ class RailDataClient:
     async def _schedule(
         self, code: str, service_date: date
     ) -> tuple[ScheduleCall, ...]:
-        """Return one station's day, fetching it at most once."""
+        """Return the day of one station. Download it no more than one time."""
         key = f"{code}|{service_date.isoformat()}"
         async with self._schedule_lock:
             data = await self._stored()
@@ -559,7 +569,7 @@ class RailDataClient:
 
 
 async def _read_json(response: aiohttp.ClientResponse, method: str) -> Any:
-    """Read a bounded response body and decode it as JSON."""
+    """Read a response body, up to a size limit, and decode it as JSON."""
     stream = response.content
     chunks = bytearray()
     while True:
@@ -576,7 +586,7 @@ async def _read_json(response: aiohttp.ClientResponse, method: str) -> Any:
 
 
 def _error_message(payload: Any) -> str:
-    """Return a payload's ``errorMessage``, folded, or an empty string."""
+    """Return the ``errorMessage`` of a response in lowercase, or an empty string."""
     if isinstance(payload, dict):
         message = payload.get("errorMessage")
         if isinstance(message, str):
@@ -585,7 +595,7 @@ def _error_message(payload: Any) -> str:
 
 
 def _raise_for_error_message(method: str, payload: dict[str, Any]) -> None:
-    """Raise the exception an ``errorMessage`` calls for, if there is one."""
+    """Raise the exception for an ``errorMessage``, if there is one."""
     message = _error_message(payload)
     if not message:
         return
@@ -595,7 +605,7 @@ def _raise_for_error_message(method: str, payload: dict[str, Any]) -> None:
 
 
 def _parse_iso(value: Any) -> datetime | None:
-    """Parse a stored ISO timestamp, tolerating anything else."""
+    """Parse a stored ISO timestamp. Accept all other values with no error."""
     if not isinstance(value, str):
         return None
     try:
@@ -605,8 +615,9 @@ def _parse_iso(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-# The fields `parse_schedule` reads. A station's day is a few hundred rows,
-# and only these survive into the store so it stays a few tens of kilobytes.
+# The fields that `parse_schedule` reads. The day of a station is a few
+# hundred rows. The store keeps only these fields, so it stays at a few tens
+# of kilobytes.
 _SCHEDULE_FIELDS = (
     "TRAIN_ID",
     "SCHED_DEP_DATE",
@@ -621,7 +632,7 @@ _SCHEDULE_FIELDS = (
 def _compact_schedule(
     code: str, payload: list[dict[str, Any]] | None
 ) -> list[dict[str, Any]]:
-    """Reduce a ``getStationSchedule`` payload to what is worth keeping."""
+    """Keep only the useful data from a ``getStationSchedule`` response."""
     kept = []
     for block in payload or ():
         if not isinstance(block, dict):
@@ -639,7 +650,7 @@ def _compact_schedule(
 
 
 def _prune_schedules(schedules: dict[str, Any], today: date) -> None:
-    """Drop station-days too old to be asked about again."""
+    """Remove the station-days that are too old for another request."""
     cutoff = today - SCHEDULE_RETENTION
     for key in list(schedules):
         _, _, stamp = key.partition("|")

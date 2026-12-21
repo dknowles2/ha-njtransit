@@ -1,10 +1,10 @@
-"""Persistence for the RailData client, backed by Home Assistant storage.
+"""Storage for the RailData client, in Home Assistant storage.
 
-The client itself must not import Home Assistant (SPEC 4.1), so it declares
-what it needs as :class:`~.api.raildata.RailDataStore` and this supplies it.
-One file per account: two commutes on the same credentials share a token and
-share every station-day either of them fetched, which is what keeps the
-daily limits from being spent twice.
+The client must not import Home Assistant (SPEC 4.1). So the client declares
+what it needs as :class:`~.api.raildata.RailDataStore`, and this module gives
+it. There is one file for each account. Two commutes with the same
+credentials share a token and each station-day that either of them
+downloaded. Because of this, they do not use the daily limits two times.
 """
 
 from __future__ import annotations
@@ -31,16 +31,19 @@ class RailDataStorage:
         )
 
     async def load(self) -> dict[str, Any] | None:
-        """Return what was last saved, or ``None`` the first time."""
+        """Return the last saved data, or ``None`` the first time."""
         return await self._store.async_load()
 
     async def save(self, data: dict[str, Any]) -> None:
-        """Persist ``data``, replacing what was saved before."""
+        """Save ``data``, and replace the data saved before."""
         await self._store.async_save(data)
 
 
 def _slug(username: str) -> str:
-    """Return a filename-safe, collision-resistant form of an account name."""
+    """Return a form of an account name that is safe for a file name.
+
+    Two different names are very unlikely to give the same result.
+    """
     folded = username.casefold()
     safe = "".join(character if character.isalnum() else "_" for character in folded)
     digest = hashlib.sha256(folded.encode("utf-8")).hexdigest()[:12]

@@ -1,7 +1,7 @@
-"""Which API a commute reads from, and the client that reads it.
+"""The API that a commute reads from, and the client for that API.
 
-Kept apart from ``__init__`` so diagnostics and the config flow can ask
-without importing the whole setup path.
+This is a separate module from ``__init__``, so that diagnostics and the
+config flow can use it without importing all of the setup code.
 """
 
 from __future__ import annotations
@@ -24,10 +24,10 @@ from .raildata_store import RailDataStorage
 
 
 def source_of(entry: NJTransitConfigEntry) -> str:
-    """Return which API an entry reads from.
+    """Return the API that an entry reads from.
 
-    Entries created before the choice existed carry no ``source`` and read
-    from the website, which is what they always did.
+    Entries made before users could select a source have no ``source``. They
+    read from the website, as they always did.
     """
     return str(entry.data.get(CONF_SOURCE, DEFAULT_SOURCE))
 
@@ -35,7 +35,7 @@ def source_of(entry: NJTransitConfigEntry) -> str:
 def account_entry_for(
     hass: HomeAssistant, entry: NJTransitConfigEntry
 ) -> NJTransitAccountConfigEntry | None:
-    """Return the RailData account entry a commute references, if any."""
+    """Return the RailData account entry that a commute refers to, if any."""
     account_id = entry.data.get(CONF_ACCOUNT)
     if not account_id:
         return None
@@ -43,12 +43,12 @@ def account_entry_for(
 
 
 def store_key(hass: HomeAssistant, entry: NJTransitConfigEntry) -> str:
-    """Return which shared store an entry belongs to.
+    """Return the key of the shared store that an entry uses.
 
-    One per source, and for RailData one per account: the client holds the
-    token, and two entries on different accounts must not share one. A
-    commute no longer carries the username itself -- it is read from the
-    account entry it references.
+    There is one store for each source, and for RailData one for each
+    account. The client holds the token, and two entries on different
+    accounts must not share a token. A commute does not hold the username, so
+    this function reads it from the account entry that the commute refers to.
     """
     source = source_of(entry)
     if source != SOURCE_RAILDATA:
@@ -59,11 +59,11 @@ def store_key(hass: HomeAssistant, entry: NJTransitConfigEntry) -> str:
 
 
 def build_client(hass: HomeAssistant, entry: NJTransitAccountConfigEntry) -> RailSource:
-    """Return a client for a RailData account entry's credentials.
+    """Return a client that uses the credentials of a RailData account entry.
 
-    Only ever called for an entry that carries its own username and
-    password -- an account entry itself, never a commute, which since the
-    RailData account entry holds none of its own.
+    Call this only for an entry that holds a username and password: an
+    account entry. Never call it for a commute. Commutes do not hold
+    credentials since the RailData account entry exists.
     """
     session = async_get_clientsession(hass)
     username = str(entry.data[CONF_USERNAME])

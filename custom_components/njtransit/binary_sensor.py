@@ -1,10 +1,10 @@
-"""The merged disruption signal.
+"""The disruption sensor, which combines the two feeds.
 
-This is the entity the integration exists for. Neither NJ Transit feed is a
-superset of the other: during the recorded disruption, the alert feed named
-trains 309, 6311, 6324 and 6607 while the board simultaneously showed 6320
-cancelled and said nothing about it anywhere else. Watching either feed alone
-misses real problems.
+This is the most important entity of the integration. Each NJ Transit feed
+has problems that the other feed does not show. During the recorded
+disruption, the alert feed named trains 309, 6311, 6324 and 6607. At the same
+time, the board showed 6320 as cancelled, and no other place mentioned it. If
+you watch only one feed, you miss real problems.
 """
 
 from __future__ import annotations
@@ -32,10 +32,10 @@ from .entity import NJTransitEntity
 
 
 def _clock(when: datetime) -> str:
-    """Format a departure time for a human-readable reason.
+    """Format a departure time for a reason in plain words.
 
-    `%-I` would be tidier but is not portable, so the leading zero is
-    stripped by hand.
+    `%-I` would be simpler, but it does not work on all platforms. So the
+    code removes the leading zero itself.
     """
     return when.strftime("%I:%M %p").lstrip("0")
 
@@ -50,16 +50,17 @@ async def async_setup_entry(
 
 
 class DisruptionSensor(NJTransitEntity, BinarySensorEntity):
-    """Whether this commute is broken right now.
+    """Whether this commute has a problem now.
 
-    Three independent conditions, any of which trips it:
+    There are three separate conditions. The sensor is on if one or more is
+    true:
 
-    1. A train is cancelled on the board.
-    2. A train is running at or beyond the delay threshold.
-    3. A train is named in a live alert.
+    1. The board shows a train as cancelled.
+    2. A train is late by the delay threshold or more.
+    3. A live alert names a train.
 
-    The third is the one a departure board alone cannot give you, and the
-    first is the one an alert feed alone cannot. Both are needed.
+    A departure board alone cannot give you the third. An alert feed alone
+    cannot give you the first. The sensor needs both feeds.
     """
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -76,7 +77,7 @@ class DisruptionSensor(NJTransitEntity, BinarySensorEntity):
         )
 
     async def async_added_to_hass(self) -> None:
-        """Also follow the alert feed, which is a different coordinator."""
+        """Also listen to the alert feed, which is a different coordinator."""
         await super().async_added_to_hass()
         self.async_on_remove(
             self.runtime.status.async_add_listener(self._handle_status_update)
@@ -84,24 +85,24 @@ class DisruptionSensor(NJTransitEntity, BinarySensorEntity):
 
     @callback
     def _handle_status_update(self) -> None:
-        """Refresh when the alert feed changes."""
+        """Update the state when the alert feed changes."""
         self.async_write_ha_state()
 
     def _upcoming(self) -> list[Departure]:
-        """Return this commute's departures inside the lookahead window."""
+        """Return the departures of this commute in the lookahead period."""
         horizon = now_local() + self._lookahead
         return [
             departure for departure in self.departures if departure.scheduled <= horizon
         ]
 
     def _live_alerts(self) -> tuple[SystemAlert, ...]:
-        """Return current live incidents, ignoring planned advisories."""
+        """Return the live problems now, and ignore planned advisories."""
         return tuple(
             alert for alert in self.runtime.status.data or () if not alert.is_advisory
         )
 
     def _reasons(self) -> list[str]:
-        """Return human-readable reasons this commute is disrupted."""
+        """Return the reasons, in plain words, why this commute has a problem."""
         alerts = self._live_alerts()
         reasons: list[str] = []
 
@@ -119,8 +120,9 @@ class DisruptionSensor(NJTransitEntity, BinarySensorEntity):
                 )
                 continue
 
-            # Only reached when the board looks fine, which is exactly the
-            # case a board-only integration gets wrong.
+            # The code gets here only when the board shows no problem. An
+            # integration that reads only the board is wrong in exactly this
+            # case.
             for alert in alerts:
                 if departure.train_id.upper() in alert.train_ids:
                     reasons.append(
@@ -137,7 +139,7 @@ class DisruptionSensor(NJTransitEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return why, and which trains are affected."""
+        """Return the reasons, and the trains that have a problem."""
         reasons = self._reasons()
         upcoming = self._upcoming()
         alerts = self._live_alerts()

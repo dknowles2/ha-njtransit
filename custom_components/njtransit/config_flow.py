@@ -1,23 +1,24 @@
 """Config flow for NJ Transit.
 
-One config entry is one *commute*, keyed on the origin/destination pair, so
-Short Hills to New York Penn and Short Hills to Hoboken coexist -- as do
-reverse-direction entries for the trip home. Keying on the origin alone would
-make the second commute look like a duplicate.
+One config entry is one *commute*. Its key is the origin/destination pair.
+So Short Hills to New York Penn and Short Hills to Hoboken can both exist,
+and so can entries in the other direction for the trip home. If the key were
+only the origin, the second commute would look like a duplicate.
 
-The first question is which API to read from. The website needs nothing and
-is the default; RailData needs a developer account and, in return, reports
-the platform from the signaling system before the board posts it. The
-choice is per commute and lives in the entry's data, so the reconfigure flow
-is where it changes -- swapping the source swaps the client under every
-coordinator, which is a reload rather than an option.
+The first question is which API to use. The website needs nothing, and it is
+the default. RailData needs a developer account. It gives the platform from
+the signal system before the board shows it. The choice is for each commute,
+and it is in the entry's data. So the user changes it in the reconfigure
+flow. A change of source replaces the client under all coordinators, so it
+needs a reload and cannot be an option.
 
-A RailData commute does not hold its own credentials. It references a
-separate *account* entry (`account.py`), so two commutes on one account are
-typed, checked and reauthenticated once rather than three times over. Adding
-a commute on RailData therefore has an extra fork: choose an account already
-set up, or add a new one -- and adding one is itself a second config entry
-created from inside this flow before it goes on to ask for stations.
+A RailData commute does not hold its own credentials. It refers to a separate
+*account* entry (`account.py`). So for two commutes on one account, the user
+types the credentials one time, and the integration checks them and does
+reauth one time. For this reason, there is one more choice when the user adds
+a commute on RailData: select an account that is already set up, or add a
+new one. To add an account, this flow makes a second config entry before it
+asks for the stations.
 """
 
 from __future__ import annotations
@@ -94,9 +95,10 @@ from .const import (
 from .coordinator import AccountRuntime, EntryRuntime, NJTransitConfigEntry
 from .raildata_store import RailDataStorage
 
-# Home Assistant 2026.10 types its flows against `probatio` and aliases
-# `voluptuous` to it at runtime. The versions before it, which `hacs.json` still
-# supports, do not ship `probatio` at all -- so only the type checker may see it.
+# Home Assistant 2026.10 uses `probatio` for the types of its flows, and
+# makes `voluptuous` a name for it at runtime. The versions before 2026.10,
+# which `hacs.json` still supports, do not include `probatio`. So only the
+# type checker can import it.
 if TYPE_CHECKING:
     import probatio as vol
 else:
@@ -104,22 +106,24 @@ else:
 
 SOURCES = (SOURCE_WEBSITE, SOURCE_RAILDATA)
 
-# Sentinel option value for "none of the accounts above -- a new one."
+# A special option value that means "not one of the accounts above, but a
+# new one".
 _ADD_ACCOUNT: Final = "__add_account__"
 
 
 def canonical_stations(stations: tuple[Station, ...]) -> list[Station]:
-    """Collapse the station list to one entry per station.
+    """Change the station list to one entry for each station.
 
-    Upstream returns 177 rows for 167 stations: seven identifiers carry alias
-    titles, so New York Penn appears three times. Showing all of them makes
-    the picker look broken.
+    The API returns 177 rows for 167 stations. Seven identifiers have extra
+    titles, so New York Penn is there three times. If the list showed all of
+    them, it would look broken.
 
-    The longest title wins, ties broken alphabetically. Longest reads as the
-    most descriptive of the aliases -- "Montclair State University Station"
-    over "MSU Station", "Newark Liberty International Airport" over "EWR
-    Newark Airport Station" -- and the tie-break keeps the choice stable
-    across upstream reorderings.
+    The code uses the longest title. If two titles have the same length, it
+    uses the first in alphabetical order. The longest name usually gives the
+    most information: "Montclair State University Station" and not "MSU
+    Station", "Newark Liberty International Airport" and not "EWR Newark
+    Airport Station". The alphabetical rule makes sure that the choice does
+    not change when the API changes the order of the rows.
     """
     best: dict[str, Station] = {}
     for station in stations:
@@ -133,7 +137,7 @@ def canonical_stations(stations: tuple[Station, ...]) -> list[Station]:
 
 
 def station_options(stations: list[Station]) -> list[SelectOptionDict]:
-    """Return picker options keyed by station title."""
+    """Return the list options, with the station title as the key."""
     return [
         SelectOptionDict(value=station.title, label=station.title)
         for station in stations
@@ -150,15 +154,16 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         self._source: str = SOURCE_WEBSITE
         self._credentials: dict[str, str] = {}
         self._account_entry_id: str | None = None
-        """The RailData account this commute will reference, once chosen or
-        created. ``None`` on the website source."""
+        """The RailData account that this commute will refer to, after the
+        user selects it or the flow makes it. ``None`` for the website
+        source."""
         self._client: RailSource | None = None
         self._stations: list[Station] = []
         self._suggested_origin: str | None = None
 
     @property
     def _source_client(self) -> RailSource:
-        """Return a client for the chosen source, building one on first use."""
+        """Return a client for the selected source. Make it the first time."""
         if self._client is None:
             if self._source == SOURCE_RAILDATA:
                 self._client = self._raildata_client()
@@ -168,15 +173,16 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         return self._client
 
     def _raildata_client(self) -> RailDataClient:
-        """Return a RailData client for the account this flow is using.
+        """Return a RailData client for the account that this flow uses.
 
-        Credentials just typed take priority -- checking a password just
-        entered has to ride on a client built from it. Otherwise this uses
-        the account entry chosen or just created: its live client when the
-        account is loaded, so browsing stations does not spend a second
-        sign-in re-checking a password the account entry already checked;
-        a fresh client built from its stored credentials otherwise, which
-        rides on whatever token that account's storage already holds.
+        Credentials that the user just typed come first, because the check of
+        a new password must use a client made from that password. If there
+        are none, this uses the account entry that the user selected or that
+        the flow just made. If the account is loaded, it uses the account's
+        live client, so that the station list does not use a second sign-in
+        to check a password that the account entry already checked. If not,
+        it makes a new client from the stored credentials, and that client
+        uses the token that is already in the account's storage.
         """
         if self._credentials:
             username = self._credentials[CONF_USERNAME]
@@ -210,7 +216,7 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         raise RuntimeError("No RailData account selected")
 
     async def _load_stations(self) -> list[Station]:
-        """Fetch and collapse the chosen source's station list."""
+        """Get the station list of the selected source, with no duplicates."""
         if self._stations:
             return self._stations
 
@@ -222,13 +228,13 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose which API to read from."""
+        """Select the API to use."""
         return self.async_show_menu(step_id="user", menu_options=list(SOURCES))
 
     async def async_step_website(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Read from njtransit.com, which needs no account."""
+        """Use njtransit.com, which needs no account."""
         self._source = SOURCE_WEBSITE
         self._credentials = {}
         self._account_entry_id = None
@@ -241,10 +247,10 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_raildata(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose which RailData account this commute reads through.
+        """Select the RailData account for this commute.
 
-        Skips straight to collecting credentials when no account exists yet
-        -- there is nothing to choose between.
+        If there is no account yet, go directly to the credentials form,
+        because there is nothing to select.
         """
         accounts = account_entries(self.hass)
         if not accounts:
@@ -289,13 +295,13 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_raildata_account(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Collect credentials for a new RailData account.
+        """Get the credentials for a new RailData account.
 
-        A username that already has an account entry is reused rather than
-        checked again: the retyped password is not spent on a second sign-in
-        for an account this Home Assistant already knows about. Fixing a
-        broken password for an existing account is what the account entry's
-        own reauth is for, not this form.
+        If the username already has an account entry, use that entry and do
+        not check the password again. The flow does not use a second sign-in
+        for an account that this Home Assistant already knows. To correct a
+        wrong password for an account that exists, use the reauth of the
+        account entry, not this form.
         """
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -334,21 +340,20 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
-        """Create a RailData account entry non-interactively.
+        """Make a RailData account entry with no user input.
 
-        Not reached by anything a user does directly. `account.
-        async_create_account_entry` drives this step -- from this same
-        flow, when a brand-new username is entered, and from
-        `async_migrate_entry` in `__init__.py`, when an old commute's
-        credentials need an account to move onto -- rather than
-        constructing a `ConfigEntry` by hand, which would pin account
-        creation to that class's own constructor across Home Assistant
-        releases.
+        A user never gets to this step directly.
+        `account.async_create_account_entry` runs it. It does this from this
+        flow, when the user types a new username, and from
+        `async_migrate_entry` in `__init__.py`, when the credentials of an old
+        commute must move to an account. It does not make a `ConfigEntry` by
+        hand, because then account creation would depend on the constructor
+        of that class, which can change between Home Assistant releases.
 
-        The unique ID is set and checked here rather than left to the
-        caller, so a second call for a username that already has an
-        account entry aborts instead of creating a duplicate, exactly as
-        the ordinary flow's `_abort_if_unique_id_configured` would.
+        This step sets and checks the unique ID, not the caller. So a second
+        call for a username that already has an account entry stops, and
+        does not make a duplicate. The normal flow's
+        `_abort_if_unique_id_configured` does the same.
         """
         username = import_data[CONF_USERNAME]
         await self.async_set_unique_id(account_unique_id(username))
@@ -363,7 +368,7 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _check_credentials(self) -> dict[str, str]:
-        """Exchange the credentials for a token, returning form errors."""
+        """Get a token with the credentials, and return the form errors."""
         client = self._raildata_client()
         try:
             await client.authenticate(fresh=True)
@@ -375,9 +380,9 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
             return {"base": "cannot_connect"}
         except NJTransitError:
             return {"base": "unknown"}
-        # Keep the client that just signed in: the station list and the
-        # origin check ride on the same token rather than each spending
-        # another of the day's ten.
+        # Keep the client that just signed in. The station list and the
+        # origin check use the same token. They do not each use another of
+        # the ten sign-ins each day.
         self._client = client
         return {}
 
@@ -386,7 +391,7 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_commute(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Pick an origin and destination."""
+        """Select an origin and a destination."""
         errors: dict[str, str] = {}
 
         try:
@@ -443,7 +448,7 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Switch a commute's source, or update a RailData account's password."""
+        """Change the source of a commute, or the password of a RailData account."""
         if is_account_entry(self._get_reconfigure_entry()):
             return await self.async_step_reconfigure_account()
         return self.async_show_menu(step_id="reconfigure", menu_options=list(SOURCES))
@@ -451,7 +456,7 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure_account(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Update credentials for an existing RailData account."""
+        """Update the credentials of a RailData account that exists."""
         return await self._async_update_account_credentials(
             entry=self._get_reconfigure_entry(),
             step_id="reconfigure_account",
@@ -460,12 +465,13 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _reconfigure(self) -> ConfigFlowResult:
-        """Move the entry being reconfigured onto the chosen source.
+        """Move the entry to the selected source.
 
-        The stations stay -- the codes are the same on both APIs -- but the
-        stored titles are re-read from the new source's list, because each
-        API wants its own spelling: the website's planner rejects a bare
-        ``Short Hills`` that RailData's list is happy to supply.
+        The stations do not change, because both APIs use the same codes.
+        But the flow reads the stored titles again from the list of the new
+        source, because each API needs its own spelling. For example, the
+        website's planner rejects ``Short Hills`` alone, but RailData's list
+        gives that name.
         """
         entry = self._get_reconfigure_entry()
         try:
@@ -487,26 +493,27 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         if destination is not None:
             updates[CONF_DESTINATION] = destination.title
 
-        # Drop a stale account reference when moving away from RailData; the
-        # website has no use for one and it must not be mistaken for a live
-        # reference once this entry no longer claims that account's store.
+        # When the entry moves away from RailData, remove the old account
+        # reference. The website does not use it. After this entry stops
+        # using that account's store, no code must think that the reference
+        # is still in use.
         data = {key: value for key, value in entry.data.items() if key != CONF_ACCOUNT}
         return self.async_update_reload_and_abort(
             entry, data={**data, **updates}, reason="reconfigure_successful"
         )
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
-        """Handle the RailData API rejecting an account's stored credentials.
+        """Handle a rejection of an account's stored credentials by RailData.
 
-        Reauth lives on the account entry -- every commute referencing it
-        runs on the same credentials, so fixing them once fixes all of them,
-        and only the account entry itself ever starts this flow (SPEC 8.1)."""
+        The reauth is on the account entry. All commutes that refer to it use
+        the same credentials, so one correction fixes all of them. Only the
+        account entry starts this flow (SPEC §8.1)."""
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for new credentials and check them."""
+        """Ask for new credentials, and check them."""
         return await self._async_update_account_credentials(
             entry=self._get_reauth_entry(),
             step_id="reauth_confirm",
@@ -522,10 +529,11 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         reason: str,
         user_input: dict[str, Any] | None,
     ) -> ConfigFlowResult:
-        """Validate and save updated credentials for an existing account entry.
+        """Check and save new credentials for an account entry that exists.
 
-        Locked to the existing account's unique ID so `entry.unique_id`,
-        `entry.title`, and the account's storage key can never diverge.
+        The unique ID of the existing account cannot change here. So
+        `entry.unique_id`, `entry.title` and the account's storage key always
+        agree.
         """
         existing_username = str(entry.data.get(CONF_USERNAME, ""))
         errors: dict[str, str] = {}
@@ -557,17 +565,18 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _suggest_origin(self, stations: list[Station]) -> str | None:
-        """Return the canonical title of the station nearest to home.
+        """Return the official title of the station nearest to home.
 
-        Home Assistant already knows where home is, and the endpoint will say
-        which stations are near a point, so the station someone actually
-        leaves from is derivable rather than something to hunt for in a list
-        of 167. It is only a default -- the dropdown is unchanged.
+        Home Assistant already knows where home is, and the endpoint can tell
+        which stations are near a location. So the code can find the station
+        that the user probably leaves from, and the user does not have to
+        look for it in a list of 167. It is only a default; the list does not
+        change.
 
-        Returns ``None`` whenever anything is missing or unrecognized. A
-        suggestion is a convenience, and a wrong one is worse than none: it
-        would be pre-selected, and pre-selected fields are the ones nobody
-        reads.
+        Returns ``None`` when any data is missing or not known. A suggestion
+        is only a help, and a wrong suggestion is worse than none: the field
+        would show it already selected, and people do not read fields that
+        are already selected.
         """
         latitude = self.hass.config.latitude
         longitude = self.hass.config.longitude
@@ -575,21 +584,22 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
             return None
 
         # Always the website. RailData publishes no coordinates, and this is
-        # an anonymous lookup of a public fact, not a feed (SPEC 2.9).
-        # Round to 2 decimal places (~1.1 km) so exact home coordinates are not
-        # sent to an unauthenticated third-party endpoint.
+        # one anonymous request for public data, not a feed (SPEC §2.9).
+        # Round to 2 decimal places (about 1.1 km), so that the code does not
+        # send the exact home location to a third-party endpoint with no
+        # authentication.
         client = NJTransitClient(async_get_clientsession(self.hass))
         try:
             nearby = await client.nearest_stations(
                 round(latitude, 2), round(longitude, 2)
             )
         except NJTransitError:
-            # Never block setup for a nicety.
+            # Never stop setup because of an extra feature.
             return None
 
-        # The proximity search reports shorter names than the canonical list
-        # ("Short Hills" against "Short Hills Station"), so match on the
-        # identifier both carry rather than on the text.
+        # The location search gives shorter names than the official list
+        # ("Short Hills", not "Short Hills Station"). So match on the
+        # identifier that both have, not on the text.
         by_penta = {station.penta_id: station for station in stations}
         for candidate in nearby:
             station = by_penta.get(candidate.penta_id)
@@ -598,10 +608,10 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         return None
 
     async def _validate_origin(self, title: str) -> None:
-        """Confirm the origin has a departure board.
+        """Make sure that the origin has a departure board.
 
-        :raise NJTransitError: The station was not recognized, or the endpoint
-            could not be reached.
+        :raise NJTransitError: The endpoint did not know the station, or the
+            code could not connect to the endpoint.
         """
         await self._source_client.departures(title)
 
@@ -616,9 +626,9 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
         selector = SelectSelector(
             SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
         )
-        # `description` rather than `default`: this pre-fills the field while
-        # leaving it required, so a wrong guess is corrected rather than
-        # silently accepted by someone pressing submit.
+        # `description` and not `default`. This fills the field, but the field
+        # stays required. So the user corrects a wrong guess. The guess is not
+        # accepted only because the user pressed submit.
         origin: Any = vol.Required(CONF_ORIGIN)
         if suggested_origin is not None:
             origin = vol.Required(
@@ -667,16 +677,16 @@ class NJTransitConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class NJTransitOptionsFlow(OptionsFlow):
-    """Handle options for a commute.
+    """Handle the options of a commute.
 
-    The destination is part of the unique ID, so it is deliberately not
-    editable here -- changing it means adding another commute.
+    The destination is part of the unique ID, so you cannot change it here,
+    on purpose. To change it, add another commute.
     """
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Adjust poll intervals and disruption thresholds."""
+        """Change the poll intervals and the disruption thresholds."""
         if is_account_entry(self.config_entry):
             return self.async_abort(reason="account_no_options")
 
@@ -727,15 +737,16 @@ class NJTransitOptionsFlow(OptionsFlow):
         )
 
     def _favorites_selector(self, current: list[str]) -> SelectSelector | TextSelector:
-        """Return a picker of the trains that actually serve this commute.
+        """Return a list of the trains that go to the destination of this commute.
 
-        Sourced from the route coordinator, so the list is the day's direct
-        services rather than every number on the board. Labelled by departure
-        time, because nobody memorises which number is the 7:33.
+        The data comes from the route coordinator, so the list shows the
+        day's direct trains, not all numbers on the board. Each train shows
+        its departure time, because people do not remember which number is
+        the 7:33.
 
-        Falls back to free text when the entry is not loaded or the schedule
-        could not be resolved -- an unconfigurable option would be worse than
-        an unvalidated one.
+        If the entry is not loaded, or the code could not get the schedule,
+        this uses free text. An option that you cannot set is worse than an
+        option that is not checked.
         """
         entry = self.config_entry
         runtime = getattr(entry, "runtime_data", None)
@@ -755,9 +766,10 @@ class NJTransitOptionsFlow(OptionsFlow):
             clock = trip.departure.strftime("%I:%M %p").lstrip("0")
             seen.setdefault(trip.train_id, f"{trip.train_id} · {clock}")
 
-        # A favourite saved from a weekday timetable must survive being edited
-        # on a weekend, when it is in no trip and would otherwise vanish from
-        # the form without anyone touching it.
+        # A favorite train saved from a weekday timetable must stay when the
+        # user changes the options on a weekend. On a weekend it is in no
+        # trip, so without this code it would disappear from the form, with
+        # no change by the user.
         for train_id in current:
             seen.setdefault(train_id, train_id)
 
@@ -776,10 +788,11 @@ class NJTransitOptionsFlow(OptionsFlow):
 
 
 def _credentials_schema(suggested: dict[str, Any] | None) -> vol.Schema:
-    """Return the RailData username/password form.
+    """Return the RailData username and password form.
 
-    The username is pre-filled on a retry so a typo in the password does not
-    cost retyping both; the password never is.
+    When the user tries again, the form fills in the username, so a mistake in
+    the password does not mean typing both again. It never fills in the
+    password.
     """
     username = (suggested or {}).get(CONF_USERNAME, "")
     return vol.Schema(
@@ -821,7 +834,7 @@ def _minutes(low: int, high: int) -> NumberSelector:
 
 
 def _count(low: int, high: int) -> NumberSelector:
-    """Return a selector for a plain count."""
+    """Return a selector for a number of items."""
     return NumberSelector(
         NumberSelectorConfig(min=low, max=high, step=1, mode=NumberSelectorMode.BOX)
     )

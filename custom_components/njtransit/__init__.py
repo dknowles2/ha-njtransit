@@ -66,31 +66,35 @@ from .sources import (
     website_client,
 )
 
-# Guards construction of the shared store against concurrent entry setup.
+# Prevents two entries that set up at the same time from both making the
+# shared store.
 _SETUP_LOCK: Final = f"{DOMAIN}_setup_lock"
 
-# Guards creation of a RailData account entry during migration, so two
-# commute entries migrating on the same username in the same startup do not
-# each create one -- see `async_migrate_entry`.
+# Prevents two commute entries with the same username from each making a
+# RailData account entry when they migrate during the same startup. See
+# `async_migrate_entry`.
 _MIGRATION_LOCK: Final = f"{DOMAIN}_migration_lock"
 
-# Track history was recorded here from August to November 2026, to test
-# whether the board's past could predict a track or a late posting could warn
-# of a bad commute. Neither held up (SPEC 7.2), so the recorder was removed.
-# Its file is the largest thing the integration ever wrote and would otherwise
-# sit in `.storage` for good; it is deleted once per start. Safe to drop this
-# after a few releases, once installs have upgraded past it.
+# From August to November 2026, this code recorded the track history. The
+# goal was to test if the board's history could predict a track, or if a late
+# track could warn of a bad commute. Neither was true (SPEC §7.2), so we
+# removed the recorder. Its file is the largest file that the integration
+# ever wrote. Without this code, it would stay in `.storage` permanently. The
+# code deletes it one time at each start. You can remove this code after a
+# few releases, when all installations have upgraded.
 _RETIRED_HISTORY_KEY: Final = f"{DOMAIN}.track_history"
 _RETIRED_HISTORY_CLEARED: Final = f"{DOMAIN}_retired_history_cleared"
 
-# How long a train can stay latched, measured from when following began.
+# The maximum time that the code continues to follow one train, from when it
+# started to follow it.
 #
-# Only a backstop against a stalled feed: a journey running normally stops
-# being followed the moment the destination falls behind it, which for any
-# real commute leg is well inside this. It is deliberately *not* measured
-# against scheduled arrival, because stop-list times are bare wall-clock
-# strings that roll into tomorrow once they pass (SPEC 3.6) -- a stale run's
-# arrival time keeps receding, so a bound built on it never fires at all.
+# This is only a safety limit for a feed that stops updating. On a normal
+# trip, the code stops following the train when the train goes past the
+# destination. For a real commute, that is much sooner than this limit. The
+# limit is *not* measured from the scheduled arrival, on purpose. Stop-list
+# times are clock times as text, and they move to tomorrow after they pass
+# (SPEC §3.6). So the arrival time of an old trip always moves later, and a
+# limit from it would never stop the code.
 FOLLOW_LIMIT: Final = timedelta(hours=2)
 
 PLATFORMS: list[Platform] = [
@@ -102,17 +106,18 @@ PLATFORMS: list[Platform] = [
 
 
 def _interval(entry: NJTransitConfigEntry, key: str, default: int) -> timedelta:
-    """Return a poll interval from options, floored at the vendor's cadence."""
+    """Return a poll interval from the options, not less than NJ Transit's minimum."""
     seconds = entry.options.get(key, default)
     return timedelta(seconds=max(MIN_INTERVAL, int(seconds)))
 
 
 async def _async_remove_retired_history(hass: HomeAssistant) -> None:
-    """Delete the retired track history's file, once per start.
+    """Delete the file of the old track history, one time at each start.
 
-    Claimed before the await, so entries set up concurrently do not each
-    schedule the deletion. A missing file is the normal case after the first
-    start and is not an error -- `Store.async_remove` ignores it.
+    The flag is set before the `await`, so entries that set up at the same
+    time do not each schedule the deletion. After the first start, the file
+    is usually missing. That is not an error: `Store.async_remove` ignores
+    it.
     """
     if hass.data.get(_RETIRED_HISTORY_CLEARED):
         return
@@ -121,7 +126,7 @@ async def _async_remove_retired_history(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up a config entry -- a commute, or a RailData account."""
+    """Set up a config entry: a commute or a RailData account."""
     await _async_remove_retired_history(hass)
     if is_account_entry(entry):
         return await _async_setup_account_entry(hass, entry)
@@ -129,28 +134,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry -- a commute, or a RailData account."""
+    """Unload a config entry: a commute or a RailData account."""
     if is_account_entry(entry):
         return await _async_unload_account_entry(hass, entry)
     return await _async_unload_commute_entry(hass, entry)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Move a pre-account RailData commute's credentials onto an account.
+    """Move the credentials of an old RailData commute to an account entry.
 
-    Before the RailData account entry existed, every RailData commute entry carried its own username and
-    password. Two commutes on one account each carried the *same* password,
-    checked and reauthenticated independently even though they always shared
-    one client underneath (SPEC 7.1). This collapses every such entry onto
-    one account entry per username, found by username if a sibling commute
-    has already been migrated, created otherwise.
+    Before the RailData account entry existed, each RailData commute entry
+    held its own username and password. Two commutes on one account each held
+    the *same* password, and each checked it and did reauth separately,
+    although they always shared one client (SPEC §7.1). This function moves
+    all such entries to one account entry for each username. If a different
+    commute with the same username has already migrated, it uses that
+    account entry. If not, it makes a new one.
 
-    Website entries carry no credentials and are untouched beyond the
-    version bump.
+    Website entries have no credentials. This function changes only their
+    version.
     """
     if entry.version > CONFIG_ENTRY_VERSION:
-        # A newer version than this code understands. Refuse rather than
-        # guess at what changed.
+        # The version is newer than this code knows. Stop, and do not guess
+        # what changed.
         return False
 
     if entry.version < CONFIG_ENTRY_VERSION:
@@ -170,11 +176,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def _async_ensure_account_entry(
     hass: HomeAssistant, username: str, password: str
 ) -> ConfigEntry:
-    """Return the account entry for ``username``, creating it if needed.
+    """Return the account entry for ``username``. Make it if necessary.
 
-    Locked so that two commute entries migrating for the same username in
-    the same startup produce exactly one account entry rather than a race
-    between them.
+    This function uses a lock. So when two commute entries with the same
+    username migrate during the same startup, they make exactly one account
+    entry.
     """
     lock: asyncio.Lock = hass.data.setdefault(_MIGRATION_LOCK, asyncio.Lock())
     async with lock:
@@ -190,11 +196,11 @@ async def _async_ensure_account_entry(
 async def _async_setup_account_entry(
     hass: HomeAssistant, entry: NJTransitAccountConfigEntry
 ) -> bool:
-    """Set up a RailData account: one client, one token, one set of fetched
-    schedules, shared by every commute entry that references it.
+    """Set up a RailData account: one client, one token and one set of
+    downloaded schedules. All commute entries that refer to it share them.
 
-    Creates no entities. A commute entry depends on this one being loaded
-    (see `_async_setup_commute_entry`) and reloads when it does.
+    This makes no entities. A commute entry needs this entry to be loaded
+    (see `_async_setup_commute_entry`), and reloads when this entry loads.
     """
     key = f"{SOURCE_RAILDATA}:{entry.data.get(CONF_USERNAME, '')}"
 
@@ -204,11 +210,11 @@ async def _async_setup_account_entry(
             client = build_client(hass, entry)
             assert isinstance(client, RailDataClient)
             try:
-                # Not `fresh=True`: the config flow (or the migration that
-                # created this entry) already checked this password, and
-                # re-checking it on every restart would spend the ten-a-day
-                # budget for nothing. This rides on whatever the account's
-                # storage already holds.
+                # Not `fresh=True`. The config flow (or the migration that
+                # made this entry) already checked this password. To check it
+                # again at each restart would use the ten sign-ins each day
+                # for no reason. This uses the token that is already in the
+                # account's storage.
                 await client.authenticate()
             except NJTransitAuthError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
@@ -250,15 +256,15 @@ async def _async_unload_account_entry(
 ) -> bool:
     """Unload a RailData account.
 
-    Torn down unconditionally, whether or not a commute still claims it: the
-    account is the store's sole owner, so a claim is bookkeeping, not a vote
-    against teardown -- a reauth replacing this account's credentials must
-    never leave the old, now-wrong client running underneath commutes that
-    happened to still be using it. Every commute claiming the store is
-    reloaded afterward: if this was a reauth, they pick up a fresh client
-    built from the corrected credentials; if the account was removed, they
-    land on `ConfigEntryNotReady` -- a clear, retrying error state -- rather
-    than keep polling a client that no longer exists.
+    The store always stops, also if a commute still uses it. The account is
+    the only owner of the store. The list of users is only a record, and it
+    cannot prevent the stop. When a reauth replaces the credentials of this
+    account, the old client, with the wrong credentials, must never continue
+    to run under the commutes that still use it. After the stop, all commutes
+    that use the store reload. If this was a reauth, they get a new client
+    with the correct credentials. If the user removed the account, they get
+    `ConfigEntryNotReady`: a clear error that Home Assistant tries again.
+    They do not continue to poll a client that no longer exists.
     """
     key = entry.runtime_data.store_key
     store = store_for(hass, key)
@@ -272,11 +278,11 @@ async def _async_unload_account_entry(
     forget_store(hass, key)
 
     if hass.is_stopping:
-        # Every commute is being unloaded right along with this account at
-        # shutdown. Scheduling a reload for any of them here would just be a
-        # task racing the shutdown itself -- "Task exception was never
-        # retrieved" or `OperationNotAllowed` on every restart -- for work
-        # that would be immediately undone anyway.
+        # At shutdown, all commutes unload together with this account. A
+        # reload here would start a task that runs at the same time as the
+        # shutdown. It would give "Task exception was never retrieved" or
+        # `OperationNotAllowed` at each restart, for work that the shutdown
+        # would immediately stop.
         return True
 
     for dependent_id in dependents:
@@ -323,26 +329,27 @@ async def _async_setup_commute_entry(
         route = RouteCoordinator(hass, client, origin, destination or origin)
         store.adopt(hass, route)
         if destination:
-            # A failed resolution degrades to label matching rather than failing
-            # setup, so this deliberately does not use
-            # async_config_entry_first_refresh.
+            # If the code cannot get the trains, it uses label matching and
+            # setup does not fail. So this does not use
+            # async_config_entry_first_refresh, on purpose.
             await route.async_refresh()
 
-        # When the current latch began. Held so the backstop below can bound how
-        # long one train is followed without depending on times the feed reports.
+        # When the code started to follow the current train. The safety limit
+        # below uses it to limit how long the code follows one train, without
+        # times from the feed.
         latched: dict[str, Any] = {"train": None, "since": None}
 
         def keep_following(run: TrainRun) -> bool:
-            """Return whether to stay with the train already being followed.
+            """Return whether to continue to follow the current train.
 
-            True only once the origin is behind it and the destination is still
-            ahead, which is precisely the window where the board can no longer
-            help: a departed train is dropped from it entirely.
+            True only after the train has gone past the origin and before it
+            gets to the destination. In this period the board cannot help,
+            because it removes a train that has left.
 
-            This does latch onto a train you watched leave without boarding, and
-            there is no way to tell the difference from here -- Home Assistant
-            cannot see which platform you are standing on. The Live Activity's
-            Dismiss button is the answer to that, and it already existed.
+            The code also follows a train that you saw leave and did not get
+            on. This code cannot tell the difference, because Home Assistant
+            cannot see which platform you are on. The Dismiss button of the
+            Live Activity solves this, and it already existed.
             """
             if destination is None:
                 return False
@@ -358,12 +365,13 @@ async def _async_setup_commute_entry(
             return now - latched["since"] <= FOLLOW_LIMIT
 
         def pick_favorite(following: TrainRun | None) -> str | None:
-            """Return the favourite worth following right now, if any.
+            """Return the favorite train to follow now, if there is one.
 
-            Gated on the lookahead window so this is not a request a minute, all
-            day, for a train nobody is waiting for. Defined here rather than in
-            the coordinator because choosing needs the destination filter, which
-            lives in the entity layer.
+            Only trains in the lookahead period count. Without this, the code
+            would make a request each minute, all day, for a train that nobody
+            waits for. This is here and not in the coordinator, because the
+            selection needs the destination filter, which is in the entity
+            layer.
             """
             if following is not None and keep_following(following):
                 return following.train_id
@@ -382,16 +390,16 @@ async def _async_setup_commute_entry(
                     return departure.train_id
             return None
 
-        # Where the origin is, so an automation can ask whether you are near enough
-        # to catch anything leaving it. Once, at setup: stations do not move.
-        # A failure here is not a setup failure -- proximity is a convenience laid
-        # on top of a working commute, and the alternative to a coordinate is an
-        # automation that does not filter by location, which is how this behaved
-        # before the lookup existed.
+        # The location of the origin, so an automation can find if you are
+        # near enough to catch a train from it. The code gets it one time at
+        # setup, because stations do not move. If this fails, setup does not
+        # fail. The location is an extra feature on a commute that works.
+        # Without a coordinate, an automation does not filter by location,
+        # which is how it worked before this lookup existed.
         #
-        # Always the website, whichever source the commute reads from. RailData
-        # publishes no coordinates, and this is an anonymous one-shot lookup of
-        # a public fact rather than a second feed to keep in step (SPEC 2.9).
+        # This always uses the website, for both sources. RailData publishes
+        # no coordinates. This is one anonymous request for public data, not a
+        # second feed to keep up to date (SPEC §2.9).
         try:
             origin_coordinates = await NJTransitClient(session).station_coordinates(
                 origin
@@ -406,8 +414,8 @@ async def _async_setup_commute_entry(
             _interval(entry, CONF_DEPARTURE_INTERVAL, DEFAULT_DEPARTURE_INTERVAL),
         )
         store.adopt(hass, progress)
-        # Not a first_refresh: a train not running today is normal, and must not
-        # take setup down with it.
+        # Not a first_refresh. A train that does not run today is normal, and
+        # setup must not fail because of it.
         await progress.async_refresh()
 
         entry.runtime_data = EntryRuntime(
@@ -447,17 +455,17 @@ async def _client_for_raildata_commute(
     origin: str,
     destination: str | None,
 ) -> tuple[RailDataClient, CoordinatorStore]:
-    """Return the shared client and store a RailData commute reads through.
+    """Return the shared client and store that a RailData commute uses.
 
-    The store is built by the account entry, never by a commute -- a
-    commute only ever joins one that already exists. If the account is not
-    loaded yet, setup retries rather than building a second, credential-less
-    store of its own. That retry rides on Home Assistant's own setup-retry
-    backoff: a commute that lands here before its account is ready is not
-    yet a claimant of the store, so it is not among the entries a later
-    account reload or removal reloads directly (`_async_unload_account_
-    entry`) -- it just tries again on its own schedule, which an account
-    that has since become ready satisfies without anything further to do.
+    The account entry makes the store. A commute never makes it; a commute
+    only uses a store that already exists. If the account is not loaded yet,
+    setup tries again later. It does not make a second store with no
+    credentials. Home Assistant's own retry delay controls when it tries
+    again. A commute that gets here before its account is ready does not use
+    the store yet. So a later reload or removal of the account
+    (`_async_unload_account_entry`) does not reload it. It tries again on its
+    own schedule, and when the account is ready, setup works with nothing
+    more to do.
     """
     account_entry = account_entry_for(hass, entry)
     if account_entry is None or account_entry.state is not ConfigEntryState.LOADED:
@@ -467,17 +475,18 @@ async def _client_for_raildata_commute(
         key = account_entry.runtime_data.store_key
         store = store_for(hass, key)
         if store is None:
-            # The account claims to be loaded but its store is gone -- a
-            # reload landed between the state check above and here. Either
-            # way, joining nothing would silently orphan this commute.
+            # The account shows as loaded, but its store is not there. A
+            # reload occurred between the state check above and here. If the
+            # commute continued with no store, it would stop working with no
+            # error.
             raise ConfigEntryNotReady("The RailData account's store is not ready")
 
         client = store.client
         assert isinstance(client, RailDataClient)
-        # The entry stores the title alongside the code, and the code is the
-        # identifier both APIs share. Telling the client saves it resolving
-        # the title through a station list whose spelling may differ from
-        # the one the entry was set up with.
+        # The entry stores the title and the code. Both APIs use the same
+        # code. When the code gives this pair to the client, the client does
+        # not need to find the title in a station list, which can spell the
+        # name differently from the name used at setup.
         client.remember(origin, entry.data[CONF_ORIGIN_ID])
         if destination and CONF_DESTINATION_ID in entry.data:
             client.remember(destination, entry.data[CONF_DESTINATION_ID])
@@ -492,16 +501,17 @@ async def _client_for_website_commute(
 ) -> tuple[RailSource, CoordinatorStore]:
     """Return the shared client and store for the website source.
 
-    Unlike RailData there is no account entry to build this: the first
-    website commute through setup builds it, on behalf of every website
-    commute after it.
+    The website source has no account entry to make this, as RailData has.
+    The first website commute that sets up makes it, for all website
+    commutes after it.
     """
     key = SOURCE_WEBSITE
 
-    # Entries for one domain are set up concurrently, and building the shared
-    # store awaits several times. Without a lock, two commutes racing through
-    # here both see no store, both build one, and the second assignment wins,
-    # leaving the loser's entry holding an orphaned store.
+    # Home Assistant sets up the entries of one domain at the same time, and
+    # the code to make the shared store has some `await` calls. Without a
+    # lock, two commutes could both see no store and both make one. The
+    # second one would replace the first, and the first entry would hold a
+    # store that nothing else uses.
     async with hass.data.setdefault(_SETUP_LOCK, asyncio.Lock()):
         store = store_for(hass, key)
         if store is None:
@@ -548,25 +558,25 @@ async def _async_unload_commute_entry(
     await store.release_board(entry.runtime_data.origin, entry.entry_id)
     released = store.release(entry.entry_id)
     if released and store.account_entry_id is None:
-        # The website store has no account to own its lifecycle, so the
-        # last commute leaving is what tears it down. A RailData store is
-        # only ever torn down by its account entry (`_async_unload_account_
-        # entry`), whether or not a commute is still claiming it.
+        # The website store has no account that owns it. So when the last
+        # commute unloads, the store stops. Only the account entry stops a
+        # RailData store (`_async_unload_account_entry`), also if a commute
+        # still uses it.
         await store.async_shutdown()
         forget_store(hass, key)
 
     return True
 
 
-# Options every entity reads live. Changing one of these needs no reload,
-# and reloading for them is expensive out of proportion: it tears down every
-# entity and re-pages the trip planner (~18 requests) to rebuild state that
-# did not depend on the option in the first place.
+# Options that all entities read each time they need them. A change to one of
+# these needs no reload. A reload would cost too much: it removes all entities
+# and requests all trip planner pages again (about 18 requests), to make data
+# that does not use the option.
 HOT_OPTIONS: Final = frozenset({CONF_FAVORITE_TRAINS})
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: NJTransitConfigEntry) -> None:
-    """Reload when options change, unless nothing structural did."""
+    """Reload when the options change, but only if a reload is necessary."""
     runtime = entry.runtime_data
     previous = runtime.options
     changed = {
@@ -580,8 +590,9 @@ async def _async_reload_entry(hass: HomeAssistant, entry: NJTransitConfigEntry) 
         return
 
     if changed <= HOT_OPTIONS:
-        # Nudge the entities so the new value is reflected at once, and let
-        # the progress coordinator re-pick which train it is following.
+        # Tell the entities to update, so that they show the new value at
+        # once. Also let the progress coordinator select again the train to
+        # follow.
         runtime.board.async_update_listeners()
         await runtime.progress.async_request_refresh()
         return

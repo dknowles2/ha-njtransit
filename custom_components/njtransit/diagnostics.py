@@ -1,13 +1,14 @@
 """Diagnostics for the NJ Transit integration.
 
-Nothing here is personal -- these are public departure boards and service
-alerts -- but an entry on the RailData source holds an account's username
-and password, so the entry's data is never dumped, only named fields of it.
+The data here is not personal: it is public departure boards and service
+alerts. But an entry on the RailData source holds the username and password
+of an account. So this module never shows all of the entry's data, only
+specified fields.
 
-The contents are chosen around the failure modes users actually hit. This
-integration talks to an undocumented endpoint through four different naming
-vocabularies, so "which of them failed to line up" is almost always the
-question, and the raw payload alone will not answer it.
+We chose the contents for the problems that users really have. The
+integration uses an endpoint that is not documented, and four different sets
+of names. So the question is almost always "which names did not match", and
+the full response alone does not answer it.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant,
     entry: ConfigEntry,
 ) -> dict[str, Any]:
-    """Return diagnostics for a config entry -- a commute, or an account."""
+    """Return diagnostics for a config entry: a commute or an account."""
     if is_account_entry(entry):
         return _account_diagnostics(hass, entry)
     return _commute_diagnostics(entry)
@@ -38,8 +39,8 @@ async def async_get_config_entry_diagnostics(
 def _account_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """Return diagnostics for a RailData account.
 
-    Never the username or password -- only that the entry exists, how many
-    commutes reference it, and whether its shared client is healthy.
+    Never show the username or password. Show only that the entry exists,
+    how many commutes refer to it, and if its shared client works.
     """
     runtime = getattr(entry, "runtime_data", None)
     store = store_for(hass, runtime.store_key) if runtime is not None else None
@@ -74,8 +75,9 @@ def _commute_diagnostics(entry: NJTransitConfigEntry) -> dict[str, Any]:
             "static": _coordinator_state(runtime.static),
             "route": _coordinator_state(runtime.route),
         },
-        # The destination filter is the most common source of "why is my
-        # sensor empty". Show what it resolved to and what it kept.
+        # The destination filter is the most common cause of "why is my
+        # sensor empty". Show the trains that it found and the trains that it
+        # kept.
         "filter": {
             "resolved_train_ids": sorted(route.train_ids) if route else [],
             "resolution_complete": route.complete if route else None,
@@ -83,8 +85,8 @@ def _commute_diagnostics(entry: NJTransitConfigEntry) -> dict[str, Any]:
             "board_departures": len(board.departures) if board else 0,
             "usable_departures": [departure.train_id for departure in usable],
         },
-        # Four vocabularies name these lines differently; a mismatch here is
-        # why alerts go missing or arrive for the wrong line.
+        # Four sets of names give these lines different names. If they do
+        # not match, alerts are missing or are for the wrong line.
         "lines": {
             "board_titles": sorted(board_lines),
             "resolved_alert_codes": sorted(
@@ -104,7 +106,7 @@ def _commute_diagnostics(entry: NJTransitConfigEntry) -> dict[str, Any]:
 
 
 def _coordinator_state(coordinator: Any) -> dict[str, Any]:
-    """Return whether a coordinator is healthy, and how often it polls."""
+    """Return if a coordinator works, and how often it polls."""
     interval = coordinator.update_interval
     return {
         "last_update_success": coordinator.last_update_success,
@@ -114,7 +116,7 @@ def _coordinator_state(coordinator: Any) -> dict[str, Any]:
 
 
 def _board(board: Any) -> dict[str, Any] | None:
-    """Return the parsed board, with datetimes made serializable."""
+    """Return the parsed board, with datetimes changed to strings."""
     if board is None:
         return None
 

@@ -1,16 +1,16 @@
-"""Turn RailData payloads into the models in :mod:`.models`.
+"""Change RailData responses into the models in :mod:`.models`.
 
-RailData is the documented API behind DepartureVision, so its board rows carry
-the same vocabulary as the website's -- the same line titles, the same
-``M&E`` abbreviations, the same status phrases -- and the same models fit
-without translation. What differs is the envelope: upper-case keys, every
-value a string, and times as full timestamps (``14-Sep-2026 09:32:00 PM``)
-rather than the website's bare clock, which removes the midnight-rollover
-guesswork in :mod:`.parsing` entirely.
+RailData is the documented API that DepartureVision uses. So its board rows
+use the same words as the website: the same line titles, the same ``M&E``
+abbreviations and the same status phrases. The same models work with no
+translation. The format is different: keys are in upper case, all values are
+strings, and times are full timestamps (``14-Sep-2026 09:32:00 PM``), not
+clock times only. So this module does not need the guesses about times after
+midnight that :mod:`.parsing` makes.
 
-The same two rules as :mod:`.parsing` apply. Nothing here raises on
-unrecognized input, and the raw upstream value is kept wherever a model has a
-place for it.
+The same two rules as in :mod:`.parsing` apply. No code here raises an error
+for an unknown value, and the code keeps the original value from the API
+where a model has a field for it.
 """
 
 from __future__ import annotations
@@ -37,12 +37,12 @@ from .parsing import TZ, extract_train_ids, parse_crowd_level, parse_status
 
 _TIMESTAMP_FORMAT = "%d-%b-%Y %I:%M:%S %p"
 
-# The alert feed on the website names lines by a code (`MNE`, `NEC`) that the
-# entity layer matches board titles against through `getTrainLines`.
-# RailData names them by their long titles, so both halves are provided here:
-# the line list a RailData client reports, and the mapping from the titles
-# its messages carry onto the same codes. Keeping the codes identical across
-# sources is what lets one alert sensor serve both.
+# The website's alert feed names lines by a code (`MNE`, `NEC`). The entity
+# layer matches board titles to these codes through `getTrainLines`. RailData
+# names lines by their long titles. So this module gives both parts: the line
+# list that a RailData client reports, and a map from the titles in its
+# messages to the same codes. Because both sources use the same codes, one
+# alert sensor works for both.
 LINES: tuple[RailLine, ...] = (
     RailLine(id="AC", title="Atlantic City Rail Line", abbreviation="ATLC"),
     RailLine(id="BC", title="Bergen County Line", abbreviation="MNBN"),
@@ -56,7 +56,7 @@ LINES: tuple[RailLine, ...] = (
     RailLine(id="PR", title="Princeton Branch", abbreviation="PRIN"),
     RailLine(id="RV", title="Raritan Valley Line", abbreviation="RARV"),
 )
-"""Rail lines as RailData's appendix lists them, coded as the website does."""
+"""Rail lines as in the RailData appendix, with the website's codes."""
 
 _ALERT_CODES: dict[str, str] = {
     "atlantic city line": "ATLC",
@@ -79,9 +79,10 @@ _ALERT_CODES: dict[str, str] = {
     "raritan valley line": "RARV",
 }
 
-# Appendix II of the RailData documentation: a few stations report the
-# railroad's own track number where the public signs say something else.
-# Keyed by station code, then by the value the feed sends.
+# Appendix II of the RailData documentation. At a few stations, the feed
+# gives the railroad's own track number, and the public signs show something
+# different. The first key is the station code, and the second key is the
+# value that the feed sends.
 _TRACK_TRANSLATIONS: dict[str, dict[str, str]] = {
     "ON": {"single": "1"},
     "MP": {"2": "1"},
@@ -91,29 +92,32 @@ _TRACK_TRANSLATIONS: dict[str, dict[str, str]] = {
     "ST": {"single": "S"},
 }
 
-# Stops a train does not pick up at cannot start a journey, and a terminating
-# stop cannot either. Appendix III and IV of the documentation.
+# A trip cannot start at a stop where the train does not let passengers on,
+# or at the last stop of the train. See Appendix III and IV of the
+# documentation.
 _DISCHARGE_ONLY_STOP_CODES = frozenset({"D"})
 _ORIGINATES = "0"
 _TERMINATES = "2"
 
-# No journey on this network takes longer. The schedule's 27-hour window can
-# hold two runs of one train number a day apart, and without a bound the
-# join would pair this morning's departure with tomorrow morning's.
+# No trip on this railroad takes longer. The 27-hour period of the schedule
+# can contain two runs of one train number, one day apart. Without this
+# limit, the join would pair this morning's departure with tomorrow
+# morning's.
 _LONGEST_JOURNEY = timedelta(hours=6)
 
 
 def parse_timestamp(value: str | None) -> datetime | None:
     """Parse a RailData timestamp like ``14-Sep-2026 09:32:00 PM``.
 
-    :return: A timezone-aware datetime in the network's zone, or ``None``
-        when the value is empty or unparseable.
+    :return: A datetime in the time zone of the railroad, or ``None`` when the
+        value is empty or cannot be read.
     """
     if not value or not value.strip():
         return None
     try:
-        # DTZ007: deliberately naive. The feed carries no zone; everything
-        # NJ Transit publishes is Eastern, and the zone is attached below.
+        # DTZ007: no time zone, on purpose. The feed has no time zone. All
+        # times that NJ Transit publishes are Eastern, and the code adds the
+        # zone below.
         naive = datetime.strptime(" ".join(value.split()), _TIMESTAMP_FORMAT)
     except ValueError:
         return None
@@ -121,13 +125,13 @@ def parse_timestamp(value: str | None) -> datetime | None:
 
 
 def _text(item: dict[str, Any], key: str) -> str:
-    """Return a stripped string field, tolerating nulls."""
+    """Return a string field with no spaces at the ends. Accept null values."""
     value = item.get(key)
     return str(value).strip() if value is not None else ""
 
 
 def _seconds(value: str | None) -> int | None:
-    """Parse a numeric string field, tolerating blanks."""
+    """Parse a number in a string field. Accept empty values."""
     if value is None:
         return None
     try:
@@ -144,14 +148,14 @@ def translate_track(station_code: str, track: str) -> str:
 
 
 def parse_delay(status_raw: str, sec_late: str | None) -> int | None:
-    """Return how many minutes late a departure is running.
+    """Return how many minutes late a departure is.
 
-    ``SEC_LATE`` is populated for every row, including ones the board has no
-    realtime data for yet, where it reads ``0`` or ``-60``. A blank status is
-    what marks those rows, and for them the answer is ``None`` -- nothing is
-    known, which is not the same as knowing the train is punctual. Floored
-    to whole minutes, never negative, matching what the website's countdown
-    arithmetic produces for the same train.
+    ``SEC_LATE`` has a value in all rows, also in rows that have no live data
+    yet, where it is ``0`` or ``-60``. Those rows have an empty status, and
+    for them the answer is ``None``: nothing is known, and that does not mean
+    that the train is on time. The value is rounded down to whole minutes,
+    and is never less than zero. This gives the same value as the website's
+    countdown calculation for the same train.
     """
     if not status_raw:
         return None
@@ -162,10 +166,11 @@ def parse_delay(status_raw: str, sec_late: str | None) -> int | None:
 
 
 def parse_cars(capacity: Iterable[dict[str, Any]] | None) -> tuple[Car, ...]:
-    """Build a consist from a board row's ``CAPACITY`` block.
+    """Make the list of cars from the ``CAPACITY`` block of a board row.
 
-    The block is a list of vehicles, each with sections, each with cars; the
-    website flattens the vehicle level away and so does this.
+    The block is a list of vehicles. Each vehicle has sections, and each
+    section has cars. The website removes the vehicle level, and this
+    function does too.
     """
     cars: list[Car] = []
     for vehicle in capacity or ():
@@ -185,10 +190,10 @@ def parse_cars(capacity: Iterable[dict[str, Any]] | None) -> tuple[Car, ...]:
 
 
 def parse_departure(item: dict[str, Any], station_code: str) -> Departure | None:
-    """Build a :class:`.Departure` from one board row.
+    """Make a :class:`.Departure` from one board row.
 
-    :return: ``None`` when the row has no train ID or no parseable departure
-        time, since neither can be usefully surfaced.
+    :return: ``None`` when the row has no train ID, or has a departure time
+        that cannot be read. Such a row is not useful to show.
     """
     train_id = _text(item, "TRAIN_ID")
     scheduled = parse_timestamp(item.get("SCHED_DEP_DATE"))
@@ -231,13 +236,13 @@ def parse_board(
     station_code: str,
     payload: dict[str, Any] | None,
 ) -> DepartureBoard:
-    """Build a :class:`.DepartureBoard` from a ``getTrainSchedule`` payload.
+    """Make a :class:`.DepartureBoard` from a ``getTrainSchedule`` response.
 
-    :param station: The title the board was asked for, kept on the model so
-        it matches what the caller keyed on rather than the feed's own
-        spelling of the name.
-    :param station_code: The station's two-character code, for the track
-        translations that a few stations need.
+    :param station: The title used in the request for the board. The model
+        keeps it, so it is the same as the key of the caller, and not the
+        feed's spelling of the name.
+    :param station_code: The two-character code of the station, for the
+        track translations that a few stations need.
     """
     payload = payload or {}
     departures = [
@@ -255,7 +260,7 @@ def parse_board(
 
 
 def _scopes(value: str | None) -> list[str]:
-    """Split a ``MSG_LINE_SCOPE`` like ``*North Jersey Coast Line,*Main Line``."""
+    """Split a ``MSG_LINE_SCOPE`` such as ``*North Jersey Coast Line,*Main Line``."""
     if not value:
         return []
     return [
@@ -266,11 +271,11 @@ def _scopes(value: str | None) -> list[str]:
 
 
 def parse_alert_codes(line_scope: str | None) -> frozenset[str]:
-    """Return the alert-feed codes a message's line scope covers.
+    """Return the alert feed codes for the line scope of a message.
 
-    Unknown titles are dropped rather than passed through: an unrecognized
-    code would match no board line either way, and keeping it would make a
-    diagnostics page read as though the alert feed had grown a new line.
+    The function removes unknown titles, and does not keep them. An unknown
+    code would match no board line, and if the function kept it, the
+    diagnostics would make it look like the alert feed had a new line.
     """
     return frozenset(
         code
@@ -280,17 +285,18 @@ def parse_alert_codes(line_scope: str | None) -> frozenset[str]:
 
 
 def parse_messages(payload: list[dict[str, Any]] | None) -> tuple[SystemAlert, ...]:
-    """Build alerts from a ``getStationMSG`` payload.
+    """Make alerts from a ``getStationMSG`` response.
 
-    One alert per line named in the message's scope, the way the website's
-    feed repeats a multi-line alert once per line, so the per-commute alert
-    sensors filter both sources identically. A message with no line scope --
-    a station banner -- is kept with an empty line code, which the sensors
-    read as "every line".
+    The function makes one alert for each line in the scope of the message.
+    The website's feed also repeats an alert for more than one line one time
+    for each line. So the alert sensors of each commute filter both sources
+    in the same way. The function keeps a message with no line scope (a
+    station banner) with an empty line code, which the sensors read as "all
+    lines".
 
-    Everything here is a live message. RailData has no planned-advisory
-    flag, so ``is_advisory`` is always ``False`` and the advisories sensor
-    stays at zero on this source (SPEC 2.9).
+    All messages here are live messages. RailData has no flag for planned
+    advisories. So ``is_advisory`` is always ``False``, and the advisories
+    sensor stays at zero for this source (SPEC §2.9).
     """
     alerts: list[SystemAlert] = []
     seen: set[tuple[str, str]] = set()
@@ -320,7 +326,7 @@ def parse_messages(payload: list[dict[str, Any]] | None) -> tuple[SystemAlert, .
 
 
 def parse_stations(payload: list[dict[str, Any]] | None) -> tuple[Station, ...]:
-    """Build the station list from ``getStationList``."""
+    """Make the station list from ``getStationList``."""
     stations = []
     for item in payload or ():
         title = _text(item, "STATIONNAME")
@@ -339,12 +345,12 @@ def parse_stations(payload: list[dict[str, Any]] | None) -> tuple[Station, ...]:
 
 
 def parse_stops(payload: list[dict[str, Any]] | None) -> tuple[Stop, ...]:
-    """Build a train's stop list from ``getTrainStopList``.
+    """Make the stop list of a train from ``getTrainStopList``.
 
-    ``DEP_TIME`` is the scheduled time and ``TIME`` the feed's own estimate.
-    The scheduled one is what :class:`.TrainRun` wants -- its lateness is
-    measured as how far past the schedule the next stop has slipped, and an
-    estimate that already includes the delay would read as always on time.
+    ``DEP_TIME`` is the scheduled time, and ``TIME`` is the estimate of the
+    feed. :class:`.TrainRun` needs the scheduled time. It measures the delay
+    as how much later than the schedule the train is at the next stop. An
+    estimate that already includes the delay would always look on time.
     """
     stops: list[Stop] = []
     for item in payload or ():
@@ -364,7 +370,7 @@ def parse_stops(payload: list[dict[str, Any]] | None) -> tuple[Stop, ...]:
 
 
 def parse_train_run(train_id: str, payload: dict[str, Any] | None) -> TrainRun:
-    """Build a :class:`.TrainRun` from ``getTrainStopList``."""
+    """Make a :class:`.TrainRun` from ``getTrainStopList``."""
     payload = payload or {}
     return TrainRun(
         train_id=_text(payload, "TRAIN_ID") or train_id,
@@ -374,22 +380,22 @@ def parse_train_run(train_id: str, payload: dict[str, Any] | None) -> TrainRun:
 
 @dataclass(frozen=True)
 class ScheduleCall:
-    """One train's timetabled call at one station."""
+    """One scheduled stop of one train at one station."""
 
     train_id: str
     departs: datetime
     """Scheduled departure from this station."""
     arrives: datetime
-    """Scheduled arrival, derived from the departure and the dwell time."""
+    """Scheduled arrival, calculated from the departure and the stop time."""
     destination: str
     line: str
     position: str
-    """``0`` originates here, ``1`` calls here, ``2`` terminates here."""
+    """``0`` starts here, ``1`` stops here, ``2`` ends here."""
     stop_code: str
 
     @property
     def boardable(self) -> bool:
-        """Whether a passenger can join the train at this stop."""
+        """Whether a passenger can get on the train at this stop."""
         return (
             self.position != _TERMINATES
             and self.stop_code not in _DISCHARGE_ONLY_STOP_CODES
@@ -397,18 +403,18 @@ class ScheduleCall:
 
     @property
     def reachable(self) -> bool:
-        """Whether a passenger can arrive here on this train."""
+        """Whether a passenger can get off this train here."""
         return self.position != _ORIGINATES
 
 
 def parse_schedule(
     station_code: str, payload: list[dict[str, Any]] | None
 ) -> tuple[ScheduleCall, ...]:
-    """Build a station's day from ``getStationSchedule``.
+    """Make the day of a station from ``getStationSchedule``.
 
-    The endpoint answers with a list of stations, one when asked for one, so
-    the block for the requested code is picked out rather than trusted to be
-    first.
+    The endpoint answers with a list of stations, with one item when you ask
+    for one station. The function finds the block for the requested code. It
+    does not assume that this block is first.
     """
     calls: list[ScheduleCall] = []
     for block in payload or ():
@@ -437,15 +443,15 @@ def parse_schedule(
 def join_schedules(
     origin: Iterable[ScheduleCall], destination: Iterable[ScheduleCall]
 ) -> tuple[ScheduledTrip, ...]:
-    """Return the one-seat rides between two stations' days.
+    """Return the direct trains in the days of two stations.
 
-    A train that calls at both, boardable at the origin and later at the
-    destination, is a journey. Only direct trains fall out of this -- a
-    transfer needs a planner, and RailData does not have one -- which is the
-    filter SPEC 2.7 applies to the website's itineraries anyway. Where
-    nothing runs direct the result is empty and the route coordinator falls
-    back to label matching, so a branch-to-branch commute is not silently
-    narrowed to nothing.
+    A train that stops at both is a trip, if passengers can get on at the
+    origin and the train gets to the destination later. This gives only
+    direct trains. A trip with a change needs a planner, and RailData does
+    not have one. SPEC §2.7 applies this filter to the website's trips too.
+    If no direct train runs, the result is empty, and the route coordinator
+    uses label matching. So a commute between two branches does not become
+    empty with no warning.
     """
     arrivals: dict[str, list[ScheduleCall]] = {}
     for call in destination:
@@ -480,21 +486,21 @@ def join_schedules(
 
 @dataclass(frozen=True)
 class Sighting:
-    """Where the signaling system last showed a train."""
+    """Where the signal system last showed a train."""
 
     train_id: str
     platform: str | None
-    """The public platform, when the circuit is one at the station asked
-    about. ``None`` means the train was seen somewhere that is not a platform
-    there -- a throat, a switch, another station, the yard -- which is not
-    the same as not being seen at all."""
+    """The public platform, when the circuit is at the requested station.
+    ``None`` means that the train was seen at a place that is not a platform
+    there (the tracks outside the station, a switch, a different station, the
+    yard). That is not the same as not seen."""
     scheduled: datetime | None
-    """The train's scheduled departure from its origin, for matching a
-    sighting to a board row rather than to yesterday's train of the same
-    number."""
+    """The scheduled departure of the train from its origin. The code uses
+    it to match a sighting to a board row, and not to yesterday's train with
+    the same number."""
 
     def matches(self, train_id: str, scheduled: datetime) -> bool:
-        """Whether this sighting is of the board row given."""
+        """Whether this sighting is for the given board row."""
         return self.train_id == train_id and (
             self.scheduled is None or self.scheduled == scheduled
         )
@@ -503,13 +509,14 @@ class Sighting:
 def parse_sightings(
     station_code: str, payload: list[dict[str, Any]] | None
 ) -> tuple[Sighting, ...]:
-    """Return where ``getVehicleData`` shows every train it knows about.
+    """Return where ``getVehicleData`` shows each train that it knows.
 
-    Every train in the feed is returned, with a platform only when its
-    circuit is one at the station asked about. The ones seen elsewhere are
-    kept because "seen elsewhere" is information: a train that was on
-    platform 3 and is now on a switch has left it, where a train that has
-    simply dropped out of the feed is standing still.
+    The function returns all trains in the feed. A train has a platform only
+    when its circuit is at the requested station. The function keeps the
+    trains seen at other places, because "seen at a different place" is
+    useful data. A train that was at platform 3 and is now on a switch has
+    left the platform. A train that is no longer in the feed has not
+    moved.
     """
     sightings: list[Sighting] = []
     for item in payload or ():

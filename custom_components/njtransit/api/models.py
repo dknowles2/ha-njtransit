@@ -1,9 +1,9 @@
 """Data models for the NJ Transit API.
 
-Every vocabulary this endpoint uses is undocumented and assumed incomplete, so
-the enums here all carry an ``UNKNOWN`` member and the dataclasses keep the
-raw upstream value alongside the parsed one. Nothing in this module raises on
-an unrecognized value.
+The values that this endpoint uses are not documented, and we assume that the
+lists are not complete. So all enums here have an ``UNKNOWN`` member, and the
+dataclasses keep the original value from the API with the parsed value.
+Nothing in this module raises an error for a value that it does not know.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ from enum import StrEnum
 
 
 class TrainStatus(StrEnum):
-    """Normalized departure status.
+    """Departure status in a standard form.
 
-    Upstream is inconsistent about casing -- ``Cancelled`` and ``CANCELLED``
-    appear in a single response -- so matching is case-insensitive and
-    anything unrecognized becomes :attr:`UNKNOWN` rather than raising.
+    The API does not use case consistently: ``Cancelled`` and ``CANCELLED``
+    both occur in one response. So the code compares without case, and an
+    unknown value becomes :attr:`UNKNOWN`. It does not raise an error.
     """
 
     ON_TIME = "on_time"
@@ -32,7 +32,7 @@ class TrainStatus(StrEnum):
 
 
 class CrowdLevel(StrEnum):
-    """How full a car is, decoded from the board's colour coding."""
+    """How full a car is, decoded from the color code on the board."""
 
     LIGHT = "light"
     MODERATE = "moderate"
@@ -42,13 +42,13 @@ class CrowdLevel(StrEnum):
 
 @dataclass(frozen=True)
 class Car:
-    """A single rail car in a train's consist."""
+    """One rail car of a train."""
 
     number: str
-    """The car number, e.g. ``5558``."""
+    """The car number, for example ``5558``."""
 
     color: str
-    """The raw hex colour from the board, preserved for unknown values."""
+    """The original hex color from the board, kept for unknown values."""
 
     level: CrowdLevel
     """How full the car is."""
@@ -59,64 +59,65 @@ class Car:
 
 @dataclass(frozen=True)
 class Departure:
-    """One row of a station's departure board."""
+    """One row of the departure board of a station."""
 
     train_id: str
-    """Train identifier. A string, not a number -- Trenton carries Amtrak
-    services with IDs like ``A79``."""
+    """Train identifier. It is a string, not a number: Trenton has Amtrak
+    trains with IDs such as ``A79``."""
 
     scheduled: datetime
-    """Scheduled departure, timezone-aware."""
+    """Scheduled departure, with a time zone."""
 
     destination: str
-    """Headsign text, e.g. ``New York -SEC``. Short forms vary."""
+    """The destination text shown on the train, for example ``New York -SEC``.
+    The short forms are not always the same."""
 
     line: str
-    """Human-readable line name, e.g. ``Morristown Line``."""
+    """Line name in plain words, for example ``Morristown Line``."""
 
     line_abbreviation: str
-    """Line code as the board reports it, e.g. ``M&E``."""
+    """Line code as the board gives it, for example ``M&E``."""
 
     status: TrainStatus
-    """Normalized status."""
+    """Status in a standard form."""
 
     status_raw: str
-    """The board's own status text, e.g. ``in 21 Min``. Empty when no
-    realtime data is available yet."""
+    """The status text of the board, for example ``in 21 Min``. Empty when
+    there is no live data yet."""
 
     track: str | None = None
-    """Platform, when the board has posted one."""
+    """Platform, when the board shows one."""
 
     signaled_track: str | None = None
-    """Platform the signaling system shows this train standing on.
+    """The platform where the signal system shows this train.
 
-    Only the RailData source can fill this, and only at stations whose track
-    circuits have been decoded (SPEC 2.9). It is independent of :attr:`track`
-    rather than a fallback for it: the board is the official answer and the
-    signal is scored against it, so nothing here pretends a signaled
-    platform is a posted one. Consumers wanting a single answer
-    read :attr:`track_source`."""
+    Only the RailData source can fill this, and only at stations that have a
+    track circuit decoder (SPEC §2.9). It is separate from :attr:`track`, and
+    the code does not use it when :attr:`track` is missing. The board is the
+    official answer, and scripts measure the signal against it. So no code
+    here treats a signaled platform as a board posting. Code that wants one
+    answer reads :attr:`track_source`."""
 
     delay_minutes: int | None = None
-    """Minutes behind schedule, or ``None`` when the board has no realtime
-    data yet. ``None`` and ``0`` mean different things."""
+    """Minutes late, or ``None`` when the board has no live data yet.
+    ``None`` and ``0`` do not mean the same thing."""
 
     inline_message: str | None = None
-    """Per-train note shown on the board, when present."""
+    """A note about this train on the board, if there is one."""
 
     cars: tuple[Car, ...] = ()
-    """Consist with crowding, when known. Empty for most rows -- the board
-    only carries it for imminent departures."""
+    """The cars of the train, with their crowding, when known. Empty for most
+    rows, because the board gives it only for trains that leave soon."""
 
     @property
     def track_source(self) -> str | None:
-        """Return where the best available platform answer came from.
+        """Return the source of the best platform value that is available.
 
-        ``"board"`` once the station has posted a track, ``"signaled"`` when
-        only the signaling system has shown the train on a platform, and
-        ``None`` when neither has. The board wins whenever it has spoken,
-        even against a disagreeing signal -- it is the official answer and
-        the one the platform signs will match.
+        ``"board"`` when the station shows a track, ``"signaled"`` when only
+        the signal system shows the train at a platform, and ``None`` when
+        neither does. The board always has priority when it has a value, also
+        if the signal is different. The board is the official answer, and the
+        platform signs show the same value.
         """
         if self.track:
             return "board"
@@ -126,22 +127,23 @@ class Departure:
 
     @property
     def best_track(self) -> str | None:
-        """Return the platform to show, board first, signaling second."""
+        """Return the platform to show: from the board first, then the signal."""
         return self.track or self.signaled_track
 
     @property
     def status_text(self) -> str:
-        """Return one human-readable phrase for how this train is running.
+        """Return one phrase, in plain words, for the status of this train.
 
-        ``status`` and ``delay_minutes`` are separate fields, and neither is
-        sufficient alone: the enum cannot say *how* late, and the delay is
-        ``None`` for a cancelled train. Anything rendering a status has to
-        combine them, so combine them once here rather than in every consumer.
+        ``status`` and ``delay_minutes`` are separate fields, and you need
+        both. The enum cannot tell *how* late the train is, and the delay is
+        ``None`` for a cancelled train. All code that shows a status must
+        combine them. So this property combines them one time, and other code
+        does not have to.
 
-        Empty when the board has no realtime data yet, which is normal for
-        departures more than about an hour out. That is deliberately not
-        ``"On time"`` -- nothing is known, which is not the same as knowing
-        the train is punctual.
+        Empty when the board has no live data yet. This is normal for
+        departures more than about an hour away. It is not ``"On time"``, on
+        purpose: if nothing is known, that does not mean that the train is on
+        time.
         """
         if self.status is TrainStatus.CANCELLED:
             return "Cancelled"
@@ -159,7 +161,7 @@ class Departure:
 
     @property
     def crowding(self) -> CrowdLevel:
-        """Return the worst crowding level across the consist."""
+        """Return the most crowded level of all the cars in the train."""
         if not self.cars:
             return CrowdLevel.UNKNOWN
         order = (
@@ -173,19 +175,19 @@ class Departure:
 
 @dataclass(frozen=True)
 class DepartureBoard:
-    """A station's board, plus any station-wide messaging."""
+    """The board of a station, and the messages for the whole station."""
 
     station: str
-    """The station title this board was requested for."""
+    """The station title used in the request for this board."""
 
     departures: tuple[Departure, ...] = ()
-    """Upcoming departures, in the order the board returned them."""
+    """The next departures, in the order that the board gave them."""
 
     banner_message: str | None = None
-    """Station-wide banner, when set."""
+    """Banner for the whole station, if there is one."""
 
     fullscreen_message: str | None = None
-    """Station-wide takeover message, when set."""
+    """Full-screen message for the whole station, if there is one."""
 
 
 @dataclass(frozen=True)
@@ -193,63 +195,66 @@ class SystemAlert:
     """One service alert from the system status feed."""
 
     line_abbreviation: str
-    """Line code. Note this is an umbrella vocabulary -- ``MNE`` covers both
-    the Morristown Line and the Gladstone Branch."""
+    """Line code. Note that one code can cover more than one line: ``MNE`` is
+    for the Morristown Line and the Gladstone Branch."""
 
     message: str
-    """Plain-text alert body."""
+    """Alert text, with no formatting."""
 
     service: str
     """``Rail``, ``Light Rail`` or ``Bus``."""
 
     is_advisory: bool
-    """``True`` for planned advisories (track work, event service), ``False``
-    for live incidents. Inferred from ``advisoryAlert``; undocumented."""
+    """``True`` for planned advisories (track work, service for an event),
+    ``False`` for live problems. We found this meaning from
+    ``advisoryAlert``. It is not documented."""
 
     train_ids: frozenset[str] = field(default_factory=frozenset)
-    """Train IDs named in the message body. Heuristically extracted, and
-    empty for line-level alerts that name no train."""
+    """The train IDs that the message text names. The code finds them with a
+    guess from the text. Empty for line alerts that name no train."""
 
     message_html: str | None = None
-    """Rich-text variant, when upstream provides one."""
+    """The text with HTML formatting, if the API gives it."""
 
     url: str | None = None
-    """Link to a fuller advisory page, when upstream provides one."""
+    """Link to a full advisory page, if the API gives it."""
 
 
 @dataclass(frozen=True)
 class Station:
-    """A rail station from the canonical station list."""
+    """A rail station from the official station list."""
 
     title: str
-    """Display name, and valid input to both the board and the trip planner.
-    Not unique -- several stations carry alias titles."""
+    """The name to show. The board and the trip planner both accept it. It is
+    not unique, because some stations have more than one title."""
 
     penta_id: str
-    """Stable two-letter identifier, e.g. ``RT`` for Short Hills. This is the
-    key; titles are display strings."""
+    """Two-letter identifier that does not change, for example ``RT`` for
+    Short Hills. This is the key. Titles are only for display."""
 
     accessible: bool | None = None
-    """Whether the station is accessible, when upstream says."""
+    """Whether the station is accessible, if the API says."""
 
 
 @dataclass(frozen=True)
 class NearbyStation:
-    """A station near a point, with how far away it is."""
+    """A station near a location, and its distance."""
 
     title: str
-    """Station name as the proximity search reports it, e.g. ``Short Hills``.
+    """Station name as the location search gives it, for example ``Short
+    Hills``.
 
-    Shorter than the canonical titles the config flow uses (``Short Hills
-    Station``) -- a fifth vocabulary. Match on :attr:`penta_id`, which is the
-    same identifier the canonical list uses."""
+    It is shorter than the official titles that the config flow uses
+    (``Short Hills Station``). This is a fifth set of names. Match on
+    :attr:`penta_id`, which is the same identifier as in the official
+    list."""
 
     penta_id: str
-    """Stable two-letter identifier, e.g. ``RT``."""
+    """Two-letter identifier that does not change, for example ``RT``."""
 
     metres: float
-    """Distance from the point asked about. Upstream answers in feet; this is
-    converted at the parser so nothing downstream has to remember which."""
+    """Distance from the location in the request. The API gives feet. The
+    parser changes the value, so no other code has to remember the unit."""
 
 
 @dataclass(frozen=True)
@@ -257,86 +262,86 @@ class RailLine:
     """A rail line."""
 
     id: str
-    """Upstream UUID."""
+    """UUID from the API."""
 
     title: str
-    """Display name, e.g. ``Morris & Essex Line``."""
+    """Name to show, for example ``Morris & Essex Line``."""
 
     abbreviation: str
-    """Line code, e.g. ``MNE``."""
+    """Line code, for example ``MNE``."""
 
 
 @dataclass(frozen=True)
 class ScheduledTrip:
-    """One timetabled journey between two stations.
+    """One scheduled trip between two stations.
 
-    Built from the trip planner, which is pure timetable data -- it carries no
-    realtime component at all.
+    It comes from the trip planner, which gives only timetable data and no
+    live data.
     """
 
     train_id: str
-    """The first rail leg's train, i.e. the one to board."""
+    """The train of the first rail leg, which is the train to get on."""
 
     departure: datetime
-    """Scheduled departure from the origin, timezone-aware."""
+    """Scheduled departure from the origin, with a time zone."""
 
     arrival: datetime
-    """Scheduled arrival at the destination, timezone-aware."""
+    """Scheduled arrival at the destination, with a time zone."""
 
     duration: str
-    """Upstream's own duration text, e.g. ``39 min``."""
+    """The duration text from the API, for example ``39 min``."""
 
     train_ids: tuple[str, ...] = ()
-    """Every rail train in the itinerary, in order. Longer than one element
-    when the journey requires a transfer."""
+    """All rail trains in the trip, in order. More than one item when the
+    trip has a change of train."""
 
     transport_legs: int = 1
-    """Legs that carry you, of any mode. Walking connectors and the planner's
-    sentinel leg do not count.
+    """The legs that you ride, in all modes. Walks and the planner's extra
+    marker leg do not count.
 
-    Distinct from ``len(train_ids)``, which counts only rail. A journey by
-    train to Hoboken and PATH onward has one train and two transport legs,
-    and is emphatically not a one-seat ride."""
+    This is different from ``len(train_ids)``, which counts only rail. A trip
+    by train to Hoboken and then by PATH has one train and two transport
+    legs. It is not a direct trip."""
 
     @property
     def has_transfer(self) -> bool:
-        """Whether this journey requires changing vehicles.
+        """Whether you must change vehicles on this trip.
 
-        Deliberately not ``len(train_ids) > 1``: that reads a train-to-PATH
-        or train-to-bus change as no change at all, because neither adds a
-        rail leg.
+        This is not ``len(train_ids) > 1``, on purpose. That test would see a
+        change from a train to PATH or to a bus as no change, because neither
+        adds a rail leg.
         """
         return self.transport_legs > 1
 
 
 @dataclass(frozen=True)
 class Stop:
-    """One station on a train's run."""
+    """One station on the trip of a train."""
 
     name: str
-    """Station name as the stop list reports it, e.g. ``Short Hills``.
+    """Station name as the stop list gives it, for example ``Short Hills``.
 
-    A fourth vocabulary: shorter than the canonical titles the config flow
-    uses (``Short Hills Station``) and than the board's headsigns. Match
-    loosely."""
+    This is a fourth set of names. It is shorter than the official titles that
+    the config flow uses (``Short Hills Station``), and shorter than the
+    destination text on the board. Do not require an exact match."""
 
     scheduled: datetime | None
-    """Scheduled time at this stop, timezone-aware. ``None`` when unparseable."""
+    """Scheduled time at this stop, with a time zone. ``None`` if not readable."""
 
     departed: bool
     """Whether the train has left this stop."""
 
     status: TrainStatus
-    """Per-stop status. ``Delayed`` on one stop and ``OnTime`` on the rest is
-    normal -- it describes that stop, not the whole run."""
+    """Status at this stop. ``Delayed`` on one stop and ``OnTime`` on the
+    others is normal, because it is for that stop, not for the whole trip."""
 
 
 @dataclass(frozen=True)
 class TrainRun:
-    """Where a train is along its route.
+    """Where a train is on its route.
 
-    Built from the stop list, which is the only feed that says where a train
-    actually *is* rather than when it is due.
+    It comes from the stop list. This is the only feed that tells where a train
+    *is*, not when it is due.
     """
 
     train_id: str
@@ -344,21 +349,21 @@ class TrainRun:
 
     @property
     def last_departed(self) -> Stop | None:
-        """Return the most recent stop the train has left."""
+        """Return the last stop that the train left."""
         departed = [stop for stop in self.stops if stop.departed]
         return departed[-1] if departed else None
 
     @property
     def next_stop(self) -> Stop | None:
-        """Return the stop the train is heading for."""
+        """Return the next stop of the train."""
         return next((stop for stop in self.stops if not stop.departed), None)
 
     def stops_until(self, station: str) -> int | None:
-        """Return how many stops remain before reaching ``station``.
+        """Return how many stops are left before ``station``.
 
-        Zero means the train is between the previous stop and this one --
-        it is the next call. ``None`` when the station is not on this run, or
-        the train has already passed it.
+        Zero means that the train is between the last stop and this one: it
+        is the next stop. ``None`` when the station is not on this trip, or the
+        train has already gone past it.
         """
         remaining = [stop for stop in self.stops if not stop.departed]
         for index, stop in enumerate(remaining):
@@ -367,26 +372,26 @@ class TrainRun:
         return None
 
     def due_at(self, station: str) -> datetime | None:
-        """Return the scheduled time at ``station``, if it is on this run."""
+        """Return the scheduled time at ``station``, if it is on this trip."""
         for stop in self.stops:
             if _same_station(stop.name, station):
                 return stop.scheduled
         return None
 
     def minutes_late(self, now: datetime) -> int | None:
-        """Estimate how far behind schedule this train is running.
+        """Estimate how late this train is.
 
-        Derived from the stop list alone, because nothing else is available
-        once the train has left: the departure board drops a train the moment
-        it goes, and a terminal never published a delay in the first place
-        (SPEC 3.8). What the stop list still says is which stop is next and
-        when it was due, so a stop that is overdue puts a floor under how late
-        the train is.
+        This uses only the stop list, because no other data is available after
+        the train leaves. The departure board removes a train when it leaves,
+        and a terminal never shows a delay (SPEC §3.8). The stop list still
+        tells which stop is next and when the train was due there. So if the
+        train is late to a stop, the delay is at least that much.
 
-        A lower bound, deliberately. A train two minutes out from a stop due
-        in five minutes reads as zero rather than as early -- claiming to know
-        it will make up time is a guess, and the number this feeds is an
-        arrival estimate someone is standing on a platform reading.
+        The estimate is never less than this, on purpose. If a train is two
+        minutes from a stop that is due in five minutes, the delay is zero,
+        not early. To say that a train will make up time is a guess. This
+        number goes into an arrival estimate that a person reads while they
+        stand on a platform.
         """
         upcoming = self.next_stop
         if upcoming is None or upcoming.scheduled is None:
@@ -394,36 +399,36 @@ class TrainRun:
         return max(0, int((now - upcoming.scheduled).total_seconds() // 60))
 
     def eta_at(self, station: str, now: datetime) -> datetime | None:
-        """Return when this train should reach ``station``.
+        """Return when this train will probably get to ``station``.
 
-        Scheduled arrival pushed out by however late it is running now. The
-        schedule alone is wrong the moment anything goes wrong, which is
-        exactly when someone looks.
+        This is the scheduled arrival plus the delay now. When there is a
+        problem, the schedule alone is wrong, and that is exactly when people
+        look.
         """
         due = self.due_at(station)
         late = self.minutes_late(now)
         if due is None or late is None:
-            # No next stop means the run is over, and an arrived train has no
-            # arrival to estimate. Falling back to the timetable here would
-            # put a stale countdown on the screen of someone already standing
-            # on the platform -- and would quietly read "lateness unknown" as
-            # "running to time", which is the one substitution this module
-            # exists to refuse.
+            # No next stop means that the trip is over, and a train that has
+            # arrived has no arrival to estimate. If the code used the
+            # timetable here, it would show an old countdown to a person who
+            # is already on the platform. It would also treat "delay not
+            # known" as "on time", with no warning. This module exists to
+            # prevent exactly that.
             return None
         return due + timedelta(minutes=late)
 
 
 def _same_station(stop_name: str, station: str) -> bool:
-    """Compare a stop-list name against a configured station title.
+    """Compare a name from the stop list with a configured station title.
 
-    The stop list says ``Short Hills``; the config flow stores ``Short Hills
-    Station``. Neither is a prefix of the other in every case, so compare on
-    the significant words both forms share.
+    The stop list says ``Short Hills``. The config flow stores ``Short Hills
+    Station``. One is not always at the start of the other, so compare the
+    important words that both forms have.
 
-    ``penn`` is dropped alongside the generic suffixes: it distinguishes
-    nothing between New York Penn and Newark Penn, and leaving it in lets a
-    stop named only ``Penn Station`` match both. This mirrors the noise-word
-    list the destination filter uses for the same reason.
+    The code removes ``penn`` and the general endings. ``penn`` does not tell
+    New York Penn from Newark Penn. If it stayed, a stop named only ``Penn
+    Station`` would match both. The destination filter uses the same list of
+    words to ignore, for the same reason.
     """
     trim = {"station", "terminal", "the", "penn"}
 

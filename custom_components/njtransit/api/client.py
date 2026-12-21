@@ -58,20 +58,20 @@ _LOGGER = logging.getLogger(__name__)
 DEFAULT_TIMEOUT = 30.0
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 
-# The planner returns exactly three trips per call, so a service day takes
-# roughly two dozen. The cap is a backstop against a window that never
-# advances, not a coverage target -- 24 calls covered 4:49 AM to 11:38 PM for
-# Short Hills to New York Penn. See SPEC 2.6.
+# The planner gives exactly three trips for each call, so a service day needs
+# about 24 calls. This limit stops a loop that never moves forward. It is not
+# the number of calls needed for a full day: 24 calls covered 4:49 AM to
+# 11:38 PM for Short Hills to New York Penn. See SPEC §2.6.
 _PAGE_START = time(4, 0)
 _MAX_PAGES = 40
 
-# When a page returns nothing later than where it started, step forward by
-# this much rather than looping on the same window forever.
+# When a page gives no trip later than its start time, move forward by this
+# much. Without this, the loop would request the same page again and again.
 _PAGE_NUDGE = timedelta(minutes=30)
 
 
 async def _read_json(response: aiohttp.ClientResponse, label: str) -> Any:
-    """Read a bounded response body and decode it as JSON."""
+    """Read a response body, up to a size limit, and decode it as JSON."""
     stream = response.content
     chunks = bytearray()
     while True:
@@ -90,9 +90,9 @@ async def _read_json(response: aiohttp.ClientResponse, label: str) -> Any:
 class NJTransitClient:
     """Talks to NJ Transit's GraphQL endpoint.
 
-    Every call is a named operation with its arguments in ``variables``. The
-    WAF in front of the endpoint rejects inline arguments outright, so this is
-    a hard requirement rather than a style choice.
+    Each call is a named operation, with its arguments in ``variables``. The
+    WAF in front of the endpoint always rejects arguments written in the
+    query text. So this is a requirement, not a choice of style.
     """
 
     def __init__(
@@ -103,9 +103,10 @@ class NJTransitClient:
     ) -> None:
         """Initialize the client.
 
-        :param session: Session to use. Injected rather than created so this
-            module stays free of any framework's lifecycle.
-        :param timeout: Per-request timeout in seconds.
+        :param session: The session to use. The caller gives it, and this
+            module does not make it, so this module does not depend on the
+            lifecycle of a framework.
+        :param timeout: The timeout for each request, in seconds.
         """
         self._session = session
         self._timeout = aiohttp.ClientTimeout(total=timeout)
@@ -115,9 +116,9 @@ class NJTransitClient:
         operation: Operation,
         variables: dict[str, Any] | None = None,
     ) -> Any:
-        """Run an operation and return its root field's payload.
+        """Run an operation, and return the data of its root field.
 
-        :raise NJTransitConnectionError: The endpoint was unreachable.
+        :raise NJTransitConnectionError: The client could not connect.
         :raise NJTransitRequestError: The WAF rejected the request.
         :raise NJTransitAPIError: GraphQL returned errors.
         :raise NJTransitNotFoundError: The payload was null.
@@ -135,9 +136,9 @@ class NJTransitClient:
                 headers={"content-type": "application/json"},
                 timeout=self._timeout,
             ) as response:
-                # Errors come back as JSON with a non-200 status, so read the
-                # body before deciding -- `raise_for_status()` here would
-                # discard the only useful diagnostic.
+                # Errors come back as JSON with a status that is not 200. So
+                # read the body first. `raise_for_status()` here would discard
+                # the only useful error data.
                 payload = await _read_json(response, operation.name)
         except aiohttp.ClientError as err:
             raise NJTransitConnectionError(
@@ -155,7 +156,8 @@ class NJTransitClient:
                 f"{operation.name} returned {type(payload).__name__}, expected an object"
             )
 
-        # The WAF answers before GraphQL sees the request, in its own shape.
+        # The WAF answers before GraphQL gets the request, in its own
+        # format.
         if "message" in payload and "data" not in payload:
             raise NJTransitRequestError(
                 f"{operation.name} was rejected: {payload.get('message')}"
@@ -165,8 +167,8 @@ class NJTransitClient:
         if not isinstance(data, dict):
             raise NJTransitAPIError(f"{operation.name} returned no data")
 
-        # Errors nest under `data` for application-level failures and sit at
-        # the top level for validation failures.
+        # Errors are under `data` for application errors, and at the top
+        # level for validation errors.
         errors = data.get("errors") or payload.get("errors")
         if errors:
             if isinstance(errors, list) and isinstance(errors[0], dict):
@@ -183,37 +185,39 @@ class NJTransitClient:
         return result
 
     async def system_status(self) -> tuple[SystemAlert, ...]:
-        """Return every current service alert, across all lines and modes."""
+        """Return all service alerts now, for all lines and modes."""
         return parse_alerts(await self._execute(SYSTEM_STATUS))
 
     async def departures(self, station: str) -> DepartureBoard:
-        """Return a station's departure board.
+        """Return the departure board of a station.
 
-        :param station: A station title from :meth:`stations`. Names are
-            fuzzy-matched, but an unrecognized one raises.
-        :raise NJTransitNotFoundError: The station was not recognized.
+        :param station: A station title from :meth:`stations`. The endpoint
+            accepts names that are almost correct, but an unknown name raises
+            an error.
+        :raise NJTransitNotFoundError: The endpoint did not know the station.
         """
         payload = await self._execute(DEPARTURE_BOARD, {"station": station})
         return parse_board(station, payload, now_local())
 
     async def stations(self) -> tuple[Station, ...]:
-        """Return the canonical station list.
+        """Return the official station list.
 
-        Contains alias rows -- several stations appear under more than one
-        title -- so deduplicate by :attr:`~.Station.penta_id` before showing
-        these to a user.
+        Some stations are in the list with more than one title. So remove
+        duplicates by :attr:`~.Station.penta_id` before you show the list to a
+        user.
         """
         return parse_stations(await self._execute(STATIONS))
 
     async def nearest_stations(
         self, latitude: float, longitude: float
     ) -> tuple[NearbyStation, ...]:
-        """Return rail stations near a point, nearest first.
+        """Return the rail stations near a location, nearest first.
 
-        Used to suggest which station someone actually leaves from. Upstream
-        answers in feet; this converts, because everything else in the
-        integration that measures distance is metric and mixing the two in one
-        codebase is how a radius ends up 3.28 times too large.
+        The integration uses this to suggest the station that a user leaves
+        from. The API gives distances in feet. This function changes them to
+        meters, because all other code in the integration that measures
+        distance uses metric units. If one codebase uses both units, a radius
+        can become 3.28 times too large.
         """
         payload = await self._execute(
             NEAREST_STATIONS, {"_latLong": f"{latitude},{longitude}"}
@@ -223,12 +227,12 @@ class NJTransitClient:
     async def station_coordinates(self, title: str) -> tuple[float, float] | None:
         """Return a station's ``(latitude, longitude)``, or ``None``.
 
-        ``None`` means the endpoint did not recognize the title, which happens
-        for the platform-level aliases in SPEC 3.5. It deliberately does not
-        guess: the rows this operation returns for a title it does not know are
-        real stations several miles away, so answering with the closest one
-        would place a station in the wrong town rather than admit it did not
-        know. See SPEC 3.9.
+        ``None`` means that the endpoint did not know the title. This occurs
+        for the extra names of station levels in SPEC §3.5. The function does
+        not guess, on purpose. For a title that it does not know, this
+        operation returns real stations several miles away. If the function
+        used the nearest one, it would put a station in the wrong town, and
+        not say that it did not know. See SPEC §3.9.
         """
         payload = await self._execute(
             STATION_COORDINATES, {"title": title, "_latLong": None}
@@ -236,21 +240,21 @@ class NJTransitClient:
         return parse_station_coordinates(payload, title)
 
     async def train_lines(self) -> tuple[RailLine, ...]:
-        """Return every rail line."""
+        """Return all rail lines."""
         return parse_lines(await self._execute(TRAIN_LINES))
 
     async def train_run(self, train: str) -> TrainRun:
-        """Return where a train is along its route.
+        """Return where a train is on its route.
 
-        The only feed that says where a train actually *is* rather than when
-        it is due. One request per train and it cannot be batched from the
-        board (SPEC 2.2), so callers should ask only about trains they care
-        about.
+        This is the only feed that tells where a train *is*, not when it is
+        due. It costs one request for each train, and the code cannot get it
+        from the board request (SPEC §2.2). So callers must ask only about
+        the trains that they need.
 
-        :raise NJTransitNotFoundError: The train is not running today. The
-            endpoint returns a null payload for an ID it does not recognize
-            and for one that is simply not in service, and does not
-            distinguish them.
+        :raise NJTransitNotFoundError: The train does not run today. The
+            endpoint returns null data for an ID that it does not know and
+            for a train that is not running, and it does not tell the
+            difference.
         """
         payload = await self._execute(STOP_LIST, {"train": train})
         return TrainRun(train_id=train, stops=parse_stops(payload, now_local()))
@@ -261,7 +265,7 @@ class NJTransitClient:
         destination: str,
         when: datetime,
     ) -> tuple[ScheduledTrip, ...]:
-        """Return the three itineraries departing at or after ``when``."""
+        """Return the three trips that leave at ``when`` or later."""
         variables = {
             **TRIP_PLANNER_DEFAULTS,
             "origin": origin,
@@ -277,22 +281,22 @@ class NJTransitClient:
         destination: str,
         on: date | None = None,
     ) -> tuple[ScheduledTrip, ...]:
-        """Return every timetabled journey between two stations for a day.
+        """Return all scheduled trips between two stations on one day.
 
-        The planner returns exactly three itineraries per call regardless of
-        how much of the day remains, so this pages: it walks the window
-        forward past the latest departure each page returned, until the day is
-        covered. A single call would return four trains for a pair whose real
-        service day has fifty-one.
+        The planner gives exactly three trips for each call, also when much
+        of the day is left. So this function requests page after page. It
+        moves the start time past the latest departure of each page, until
+        the whole day is done. One call would give four trains for a pair of
+        stations that really has fifty-one in a service day.
 
-        This is pure timetable data. The planner carries no realtime
-        component -- see SPEC 2.4.
+        This is timetable data only. The planner gives no live data. See
+        SPEC §2.4.
 
         :param origin: Origin station title.
         :param destination: Destination station title.
         :param on: Service date, defaulting to today.
-        :raise NJTransitNotFoundError: No itineraries exist. Note this is also
-            what an unrecognized station name produces.
+        :raise NJTransitNotFoundError: There are no trips. Note that an
+            unknown station name gives the same error.
         """
         service_date = on or now_local().date()
         cursor = datetime.combine(service_date, _PAGE_START, tzinfo=TZ)
@@ -305,17 +309,18 @@ class NJTransitClient:
             try:
                 trips = await self._planner_page(origin, destination, cursor)
             except NJTransitNotFoundError:
-                # Running off the end of the service day is the normal way
-                # this loop finishes, not a failure -- but only once
-                # something was found.
+                # The loop usually stops when it gets past the end of the
+                # service day. This is not a failure, but only if the loop
+                # found some trips.
                 if found:
                     break
                 raise
             except NJTransitError:
-                # A failure partway through leaves a partial day. Keep it, for
-                # the same reason the page cap does: the train set is a filter,
-                # and a partial filter beats none. Raise only when there is
-                # nothing to keep.
+                # A failure in the middle gives only part of the day. Keep it,
+                # for the same reason as the page limit: the set of trains is
+                # a filter, and a filter that is not complete is better than
+                # no filter. Raise an error only when there is nothing to
+                # keep.
                 if not found:
                     raise
                 _LOGGER.warning(
@@ -337,8 +342,8 @@ class NJTransitClient:
 
             latest = max(trip.departure for trip in trips)
             nudged = latest + timedelta(minutes=1)
-            # Guard: a window whose itineraries all share a departure time
-            # would otherwise re-request the same page forever.
+            # If all trips on a page leave at the same time, the loop would
+            # request the same page again and again. This prevents that.
             cursor = nudged if nudged > cursor else cursor + _PAGE_NUDGE
 
         if pages >= _MAX_PAGES:

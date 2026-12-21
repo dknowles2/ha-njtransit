@@ -1,10 +1,10 @@
 """Scheduled departures as a calendar.
 
-Backed by the paged trip planner, which is pure timetable data -- it carries
-no realtime component at all. So this is what is *scheduled* to run, and a
-cancelled train still appears as an event. Cancellations are folded into the
-summary for departures close enough to show on the live board, which is as
-much realtime as there is to apply.
+The data comes from the paged trip planner, which gives only timetable data
+and no live data. So the calendar shows the trains that are *scheduled* to
+run, and a cancelled train still shows as an event. For departures that are
+on the live board, the summary shows a cancellation. That is all of the live
+data that is available.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ class DepartureCalendar(NJTransitEntity, CalendarEntity):
         self._destination = entry.runtime_data.destination or ""
 
     async def async_added_to_hass(self) -> None:
-        """Also follow the schedule, which is a different coordinator."""
+        """Also listen to the schedule, which is a different coordinator."""
         await super().async_added_to_hass()
         self.async_on_remove(
             self.runtime.route.async_add_listener(self.async_write_ha_state)
@@ -52,17 +52,17 @@ class DepartureCalendar(NJTransitEntity, CalendarEntity):
 
     @property
     def _trips(self) -> tuple[ScheduledTrip, ...]:
-        """Return the resolved timetable for this commute."""
+        """Return the timetable for this commute."""
         route = self.runtime.route.data
         return route.trips if route else ()
 
     def _cancelled_trains(self) -> frozenset[tuple[date, str]]:
-        """Return trains the live board currently shows as cancelled.
+        """Return the trains that the live board shows as cancelled now.
 
-        Keyed by ``(service_date, train_id)`` so a train cancelled today does
-        not also mark tomorrow's run of the same train number as cancelled.
-        Only covers the board's own window -- roughly the next couple of
-        hours. Beyond that there is no realtime signal to apply.
+        The key is ``(service_date, train_id)``, so a train cancelled today
+        does not also make tomorrow's train with the same number cancelled.
+        This covers only the board's period, about the next two hours. After
+        that, there is no live data to use.
         """
         board = self.coordinator.data
         if board is None:
@@ -76,7 +76,7 @@ class DepartureCalendar(NJTransitEntity, CalendarEntity):
     def _event_for(
         self, trip: ScheduledTrip, cancelled: frozenset[tuple[date, str]]
     ) -> CalendarEvent:
-        """Build a calendar event for one timetabled journey."""
+        """Make a calendar event for one scheduled trip."""
         summary = f"Train {trip.train_id} to {self._destination}"
         if (trip.departure.date(), trip.train_id) in cancelled:
             summary = f"{CANCELLED_PREFIX}{summary}"
@@ -94,8 +94,8 @@ class DepartureCalendar(NJTransitEntity, CalendarEntity):
             summary=summary,
             description=description or None,
             location=self.runtime.origin,
-            # Stable across refreshes so subscribers do not see every event
-            # disappear and come back each day.
+            # This does not change after an update. So subscribers do not see
+            # all events disappear and come back each day.
             uid=f"{self.unique_id}-{trip.departure.date().isoformat()}-{trip.train_id}",
         )
 
@@ -115,12 +115,12 @@ class DepartureCalendar(NJTransitEntity, CalendarEntity):
         start_date: datetime,
         end_date: datetime,
     ) -> list[CalendarEvent]:
-        """Return events overlapping a range.
+        """Return the events in a date range.
 
-        Only today and tomorrow are resolved, so a month view shows those two
-        days and nothing else. That is a real limitation and it is upstream's:
-        the trip planner returns three itineraries per call, so covering a
-        month would take roughly 700 requests.
+        The integration gets only today and tomorrow, so a month view shows
+        only those two days. This is a real limit, and it comes from the API:
+        the trip planner gives three trips for each call, so a full month
+        would need about 700 requests.
         """
         cancelled = self._cancelled_trains()
         return [

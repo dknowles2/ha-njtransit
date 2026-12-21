@@ -1,4 +1,4 @@
-"""Shared entity plumbing for the NJ Transit integration."""
+"""Shared entity code for the NJ Transit integration."""
 
 from __future__ import annotations
 
@@ -17,20 +17,20 @@ from .coordinator import (
     RouteData,
 )
 
-# Words that appear in so many station names they carry no signal. Without
-# this, "Newark Penn Station" and "New York Penn Station" would match on
-# "penn".
+# Words that are in so many station names that they do not help to identify
+# a station. Without this list, "Newark Penn Station" and "New York Penn
+# Station" would match on "penn".
 _NOISE_WORDS = frozenset({"station", "terminal", "penn", "the", "rail", "nj"})
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 
 
 def _significant_words(name: str) -> frozenset[str]:
-    """Return the distinguishing words in a station name.
+    """Return the words in a station name that identify the station.
 
-    Board labels are short forms of the canonical names -- ``New York -SEC``
-    against ``New York Penn Station`` -- so comparison is on shared words
-    rather than substrings.
+    Board labels are short forms of the official names (``New York -SEC``
+    for ``New York Penn Station``). So the code compares shared words, not
+    substrings.
     """
     return frozenset(_WORD_RE.findall(name.casefold())) - _NOISE_WORDS
 
@@ -40,29 +40,29 @@ def usable_departures(
     route: RouteData | None,
     destination: str | None,
 ) -> list[Departure]:
-    """Return the departures that actually serve this commute.
+    """Return the departures that go to the destination of this commute.
 
-    Two signals, and a departure qualifies on **either**:
+    There are two tests. A departure counts if **one or both** pass:
 
-    1. Its train is in the set resolved from the trip planner. This catches
-       journeys requiring a transfer -- a Gladstone train to Summit,
-       connecting onward -- whose board label reads ``Summit`` and which a
-       label match alone would discard.
-    2. Its destination label shares a significant word with the configured
-       destination. Board labels are short forms (``New York -SEC`` for
-       ``New York Penn Station``), so neither equality nor a substring test
-       works.
+    1. Its train is in the set from the trip planner. This finds trips with a
+       change of train, for example a Gladstone train to Summit with a
+       connection. The board label of that train is ``Summit``, so a label
+       match alone would remove it.
+    2. Its destination label has an important word in common with the
+       configured destination. Board labels are short forms (``New York
+       -SEC`` for ``New York Penn Station``), so an equality test or a
+       substring test does not work.
 
-    **The union matters, and it is not merely defensive.** Treating the
-    planner set as authoritative and skipping the label check silently drops
-    real trains whenever that set is stale, partial, or built before a
-    timetable change -- and "silently drops a cancelled train" is precisely
-    the failure this integration exists to prevent. The recorded disruption
-    demonstrates it: train 6320 is labelled ``New York`` and cancelled, but a
-    single planner page resolves only four trains and 6320 is not among them.
+    **Both tests are necessary.** If the code used only the planner set and
+    did not check the label, it would remove real trains with no warning
+    when that set is old, not complete, or from before a timetable change.
+    "Removes a cancelled train with no warning" is exactly the problem that
+    this integration must prevent. The recorded disruption shows this: train
+    6320 has the label ``New York`` and is cancelled, but one planner page
+    gives only four trains, and 6320 is not one of them.
 
-    Neither signal is complete, so neither gets a veto. With no destination
-    configured, every departure qualifies.
+    Neither test is complete, so neither test can reject a train alone. If
+    there is no destination, all departures count.
     """
     if board is None:
         return []
@@ -82,13 +82,13 @@ def usable_departures(
 
 
 def normalize_train_ids(values: Iterable[str] | None) -> frozenset[str]:
-    """Return train IDs as the board reports them.
+    """Return train IDs in the same form as the board.
 
-    Train IDs are strings, not numbers -- Trenton's board carries Amtrak
-    services like ``A79`` -- so this upper-cases and strips rather than
-    coercing to int. Blank entries are dropped, since an empty row in the
-    options form is a user pressing "add" and changing their mind, not a
-    request to match every train.
+    Train IDs are strings, not numbers. Trenton's board has Amtrak trains
+    such as ``A79``. So this function changes the IDs to upper case and
+    removes spaces, and does not change them to int. It removes empty
+    entries. An empty row in the options form means that the user pressed
+    "add" and then changed their mind. It does not mean "match all trains".
     """
     return frozenset(
         cleaned for value in values or () if (cleaned := str(value).strip().upper())
@@ -96,7 +96,7 @@ def normalize_train_ids(values: Iterable[str] | None) -> frozenset[str]:
 
 
 class NJTransitEntity(CoordinatorEntity[DepartureCoordinator]):
-    """Base for entities belonging to one commute."""
+    """Base class for the entities of one commute."""
 
     _attr_has_entity_name = True
 
@@ -116,17 +116,18 @@ class NJTransitEntity(CoordinatorEntity[DepartureCoordinator]):
 
     @property
     def favorites(self) -> frozenset[str]:
-        """Return the configured favourite train IDs.
+        """Return the configured favorite train IDs.
 
-        Read live rather than cached at construction, so changing them does
-        not need an entry reload -- which would tear down every entity and
-        re-page the trip planner for an option no coordinator depends on.
+        The entity reads them each time, and does not keep a copy from when
+        it was made. So a change does not need an entry reload. A reload would
+        remove all entities and request all trip planner pages again, for an
+        option that no coordinator uses.
         """
         return normalize_train_ids(self._entry.options.get(CONF_FAVORITE_TRAINS))
 
     @property
     def departures(self) -> list[Departure]:
-        """Return the departures serving this commute."""
+        """Return the departures for this commute."""
         return usable_departures(
             self.coordinator.data,
             self.runtime.route.data,
