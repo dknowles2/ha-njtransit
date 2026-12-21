@@ -311,6 +311,85 @@ async def test_the_arrival_countdown_still_runs_inside_the_window(
     assert "Millburn" in str(sent)
 
 
+async def test_a_working_from_home_day_inside_the_window_is_silent(
+    hass: HomeAssistant,
+    notifications: list[ServiceCall],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The window says when you travel; the commute day says whether you do.
+
+    A commute schedule is the same every Monday, so on a Monday worked from
+    home it is on, you are at home, and the favourite is due: everything the
+    window and presence can see says "send it". Only a day sensor can say no.
+    """
+    freezer.move_to(MORNING)
+    leaves = MORNING + timedelta(minutes=12)
+    hass.states.async_set("schedule.commute", "on")
+    hass.states.async_set("binary_sensor.commuting_today", "off")
+    await install(
+        hass,
+        commute_window=["schedule.commute"],
+        commute_day=["binary_sensor.commuting_today"],
+    )
+
+    set_board(hass, [departure(leaves)])
+    hass.states.async_set(FAVORITE, *departure(leaves))
+    await hass.async_block_till_done()
+
+    assert pushes(notifications) == []
+
+
+async def test_the_arrival_countdown_is_gated_by_the_commute_day_too(
+    hass: HomeAssistant,
+    notifications: list[ServiceCall],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The favourite still leaves on a day off and still flips `on_board`.
+
+    That is how a day off got an arrival countdown once already, through the
+    window; the day gate has to close the same door.
+    """
+    freezer.move_to(MORNING)
+    hass.states.async_set("schedule.commute", "on")
+    hass.states.async_set("binary_sensor.commuting_today", "off")
+    await install(
+        hass,
+        commute_window=["schedule.commute"],
+        commute_day=["binary_sensor.commuting_today"],
+    )
+
+    riding(hass)
+    hass.states.async_set(FAVORITE, "unknown", {"favorites": ["6320"]})
+    await hass.async_block_till_done()
+
+    assert pushes(notifications) == []
+
+
+async def test_every_commute_day_entity_has_to_be_on(
+    hass: HomeAssistant,
+    notifications: list[ServiceCall],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Days combine with AND: each one off is its own reason to stay quiet."""
+    freezer.move_to(MORNING)
+    leaves = MORNING + timedelta(minutes=12)
+    hass.states.async_set("binary_sensor.workday", "on")
+    hass.states.async_set("input_boolean.in_office", "off")
+    await install(
+        hass, commute_day=["binary_sensor.workday", "input_boolean.in_office"]
+    )
+
+    set_board(hass, [departure(leaves)])
+    hass.states.async_set(FAVORITE, *departure(leaves))
+    await hass.async_block_till_done()
+    assert pushes(notifications) == []
+
+    hass.states.async_set("input_boolean.in_office", "on")
+    hass.states.async_set(FAVORITE, *departure(leaves, track="3"))
+    await hass.async_block_till_done()
+    assert len(pushes(notifications)) == 1
+
+
 async def test_a_cancelled_board_is_not_counted_down_to(
     hass: HomeAssistant,
     notifications: list[ServiceCall],
