@@ -7,7 +7,7 @@ coverage==7.18.0
 # manifest declares `frontend`. Without this line, each test that sets up an
 # entry fails with `No module named 'hass_frontend'`. The version is the one
 # that `homeassistant` below requires.
-home-assistant-frontend==20261125.6
+home-assistant-frontend==20261125.7
 # `home-assistant-bluetooth` installs this with no version limit.
 # `pytest-homeassistant` patches `habluetooth.util.recover_adapter`, which
 # 10.0.0 removed, so each test fails at setup. Home Assistant sets this
