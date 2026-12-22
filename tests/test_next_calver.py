@@ -1,9 +1,9 @@
-"""The CalVer rule the release draft is numbered by.
+"""The CalVer rule that gives the version of the release draft.
 
-Release-drafter, left to itself, proposed `2026.9.4` in November 2026: it
-bumps a position on the previous tag and cannot know a month has passed. These
-pin the rule that replaced it -- this month's `.0`, then the next patch -- and
-the two ways around it that would quietly mis-number a release.
+Alone, release-drafter gave `2026.9.4` in November 2026. It increases one
+number of the last tag, and cannot know that a month has passed. These tests
+check the rule that replaced it (this month's `.0`, then the next patch), and
+the two cases that would give a release a wrong number with no error.
 """
 
 from __future__ import annotations
@@ -43,13 +43,13 @@ class TestTheRule:
         assert next_version("", date(2026, 11, 24)) == "2026.11.0"
 
     def test_a_leading_v_is_read_through(self) -> None:
-        """The release workflow tolerates one, so this must too."""
+        """The release workflow permits one, so this must permit one too."""
         assert next_version("v2026.11.2", date(2026, 11, 24)) == "2026.11.3"
 
 
 class TestWhatItRefuses:
     def test_a_release_dated_ahead_never_goes_backwards(self) -> None:
-        """A lower version on a newer build reads as a downgrade to HACS."""
+        """HACS thinks that a newer build with a lower version is a downgrade."""
         assert next_version("2026.12.0", date(2026, 11, 30)) == "2026.12.1"
 
     @pytest.mark.parametrize("tag", ["1.2.3", "2026.11", "latest", "2026.11.0-beta"])
@@ -71,7 +71,7 @@ class TestTheCommand:
         assert 1 <= int(month) <= 12
 
     def test_a_bad_tag_fails_the_step(self) -> None:
-        """The workflow must stop, not draft under a guessed number."""
+        """The workflow must stop. It must not make a draft with a guessed number."""
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--latest", "nonsense"],
             capture_output=True,

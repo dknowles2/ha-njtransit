@@ -6,12 +6,12 @@ on:
   push:
     branches: ["main", "research/**"]
   pull_request:
-    # The research branches too, not just `main`. The analysis scripts under
-    # `scripts/` are covered by the same suite as the integration -- and by
-    # their own mutation entries -- so leaving them ungated was a leftover
-    # from when that tree was a scratchpad, not a decision. A pull request
-    # into a research branch previously ran the labeller and nothing else,
-    # which reads exactly like a green build.
+    # Also the research branches, not only `main`. The same tests check the
+    # analysis scripts in `scripts/` and the integration, and the scripts also
+    # have their own mutation entries. Before, these branches had no checks.
+    # That was not a decision: the tree was a scratchpad at first. A pull
+    # request into a research branch ran only the labeler, and that looked
+    # the same as a build that passed.
     branches: ["main", "research/**"]
 
 jobs:
@@ -88,10 +88,10 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
-      # HACS copies files and runs nothing, so the bundle is committed. That
-      # only stays true if something checks: a card edited and not rebuilt
-      # ships the old behaviour, and nothing else in this repository would
-      # notice.
+      # HACS copies files and runs nothing, so the bundle is committed. This
+      # step makes sure that it is current. If someone changes the card and
+      # does not build it, the release has the old card, and nothing else in
+      # this repository finds the problem.
       - name: Rebuild and check the committed bundle still matches
         run: |
           npm run build

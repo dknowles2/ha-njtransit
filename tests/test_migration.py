@@ -1,8 +1,8 @@
-"""Migrating a pre-account RailData commute entry onto an account entry.
+"""Migrate an old RailData commute entry to an account entry.
 
-Before the RailData account entry existed, every commute carried its own username and password
-(PR #81). `async_migrate_entry` in `__init__.py` moves those onto a shared
-account entry the first time such a commute is set up again.
+Before the RailData account entry existed, each commute had its own username
+and password (PR #81). `async_migrate_entry` in `__init__.py` moves them to a
+shared account entry the first time that such a commute is set up again.
 """
 
 from __future__ import annotations
@@ -38,10 +38,10 @@ def make_legacy_raildata_entry(
     password: str = "secret",
     unique_id: str | None = None,
 ) -> MockConfigEntry:
-    """A version-1 RailData commute, carrying its own credentials.
+    """A version-1 RailData commute, with its own credentials.
 
-    This is the shape every RailData entry had before the account split --
-    what `async_migrate_entry` has to move.
+    All RailData entries had this format before the account entry existed.
+    `async_migrate_entry` must move this data.
     """
     return MockConfigEntry(
         domain=DOMAIN,
@@ -59,7 +59,7 @@ def make_legacy_raildata_entry(
 
 
 class TestMigration:
-    """Moving credentials off a commute entry and onto an account entry."""
+    """Move credentials from a commute entry to an account entry."""
 
     async def test_a_legacy_entry_gets_an_account(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -86,8 +86,8 @@ class TestMigration:
     async def test_two_commutes_on_one_username_collapse_to_one_account(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The live instance this shipped against had exactly this shape:
-        two commutes, one RailData username. Migration must not produce two
+        """The live installation that we tested this on had this setup: two
+        commutes and one RailData username. Migration must not make two
         account entries for it."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
@@ -110,8 +110,8 @@ class TestMigration:
     async def test_migration_reuses_an_already_migrated_account(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A commute migrated in a later startup than its sibling finds the
-        account by username rather than creating a second one."""
+        """A commute that is migrated at a later startup than the other one
+        finds the account by username, and does not make a second one."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         first = make_legacy_raildata_entry(origin="Short Hills", origin_id="RT")
@@ -169,8 +169,8 @@ class TestMigration:
     async def test_an_already_migrated_entry_is_left_alone(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """An entry already at the current version is not re-migrated --
-        there is nothing to move and no account to find or create."""
+        """An entry that is already at the current version is not migrated
+        again. There is nothing to move, and no account to find or make."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         account = MockConfigEntry(
@@ -206,8 +206,8 @@ class TestMigration:
         assert entry.state is ConfigEntryState.LOADED
 
     async def test_a_future_version_is_refused(self, hass: HomeAssistant) -> None:
-        """A downgrade -- an older release seeing an entry a newer one
-        wrote -- is refused rather than guessed at."""
+        """A downgrade (an older release reads an entry that a newer release
+        wrote) is refused. The code does not guess."""
         entry = MockConfigEntry(
             domain=DOMAIN,
             title="Short Hills",
@@ -222,9 +222,8 @@ class TestMigration:
     async def test_calling_migrate_on_a_current_entry_is_a_no_op(
         self, hass: HomeAssistant
     ) -> None:
-        """Home Assistant itself never calls this for an entry already at
-        the current version -- this is the defensive path for anything that
-        does."""
+        """Home Assistant never calls this for an entry that is already at
+        the current version. This path is for other code that does."""
         data = {CONF_ORIGIN: "Short Hills", CONF_ORIGIN_ID: "RT"}
         entry = MockConfigEntry(
             domain=DOMAIN,

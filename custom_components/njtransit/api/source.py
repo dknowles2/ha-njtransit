@@ -1,15 +1,16 @@
-"""The interface every data source presents to the integration.
+"""The interface that each data source gives to the integration.
 
-Two sources exist. :class:`~.client.NJTransitClient` talks to the private
-GraphQL endpoint behind njtransit.com, anonymously.
-:class:`~.raildata.RailDataClient` talks to the registration-gated RailData
-API with a developer account. Everything above this layer -- coordinators,
-entities, the card, the blueprints -- sees only the models in
-:mod:`.models`, so it neither knows nor cares which one is answering.
+There are two sources. :class:`~.client.NJTransitClient` uses the private
+GraphQL endpoint of njtransit.com, with no account.
+:class:`~.raildata.RailDataClient` uses the RailData API, which needs a
+registered developer account. All code above this layer (coordinators,
+entities, the card, the blueprints) sees only the models in :mod:`.models`.
+So that code does not know which source gives the data, and it does not need
+to know.
 
-This is a :class:`~typing.Protocol` rather than a base class because the two
-clients share no transport, no error handling and no parsing; the only thing
-they have in common is the questions they answer.
+This is a :class:`~typing.Protocol` and not a base class, because the two
+clients share no transport, no error handling and no parsing. They have only
+the questions that they answer in common.
 """
 
 from __future__ import annotations
@@ -28,28 +29,28 @@ from .models import (
 
 
 class RailSource(Protocol):
-    """What the integration asks of a data source."""
+    """The requests that the integration makes to a data source."""
 
     async def system_status(self) -> tuple[SystemAlert, ...]:
-        """Return every current service alert."""
+        """Return all service alerts now."""
 
     async def departures(self, station: str) -> DepartureBoard:
-        """Return a station's departure board.
+        """Return the departure board of a station.
 
         :param station: A title from :meth:`stations`.
-        :raise NJTransitNotFoundError: The station was not recognized.
+        :raise NJTransitNotFoundError: The source did not know the station.
         """
 
     async def stations(self) -> tuple[Station, ...]:
-        """Return the station list, possibly with alias rows."""
+        """Return the station list. It can have extra rows for the same station."""
 
     async def train_lines(self) -> tuple[RailLine, ...]:
-        """Return every rail line, in the alert feed's vocabulary."""
+        """Return all rail lines, with the line codes of the alert feed."""
 
     async def train_run(self, train: str) -> TrainRun:
-        """Return where a train is along its route.
+        """Return where a train is on its route.
 
-        :raise NJTransitNotFoundError: The train is not running today.
+        :raise NJTransitNotFoundError: The train does not run today.
         """
 
     async def scheduled_trips(
@@ -58,7 +59,7 @@ class RailSource(Protocol):
         destination: str,
         on: date | None = None,
     ) -> tuple[ScheduledTrip, ...]:
-        """Return every timetabled journey between two stations for a day.
+        """Return all scheduled trips between two stations on one day.
 
-        :raise NJTransitNotFoundError: No itineraries exist.
+        :raise NJTransitNotFoundError: There are no trips.
         """

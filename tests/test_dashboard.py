@@ -1,14 +1,15 @@
-"""The example dashboard's templates, rendered against real states.
+"""The example dashboard's templates, rendered with real states.
 
-Lovelace has no load-and-drive path the way blueprints do, so the cards are
-lifted out of the YAML and put through Home Assistant's own template engine.
-That is enough: these cards are pure rendering, and every bug they have had was
-a rendering bug -- a five-centimetre countdown to a cancelled train, a pill
-welded onto the end of a heading, a track called overdue at a station that
-posts none.
+You cannot load and run a Lovelace dashboard in a test, as you can with a
+blueprint. So the tests take the cards from the YAML and render them with Home
+Assistant's template engine. That is enough: these cards only render data, and
+all their bugs were rendering bugs. Examples: a large countdown to a cancelled
+train, a pill joined to the end of a heading, and an overdue track at a
+station that shows no tracks.
 
-Cards are found by a signature in their content rather than by index, so
-reordering the dashboard cannot silently point a test at a different card.
+The tests find cards by text in their content, not by position. So if the
+order of the dashboard changes, a test cannot test a different card with no
+error.
 """
 
 from __future__ import annotations
@@ -80,7 +81,7 @@ def departure(
     cars: list[dict[str, str]] | None = None,
     favorites: list[str] | None = None,
 ) -> None:
-    """Publish one departure sensor."""
+    """Set the state of one departure sensor."""
     when = (
         (NOW + timedelta(minutes=minutes)).isoformat()
         if minutes is not None
@@ -107,20 +108,20 @@ def departure(
 
 @pytest.fixture(autouse=True)
 def at_eight(freezer: FrozenDateTimeFactory) -> None:
-    """Pin the clock: every countdown on this dashboard is relative to now."""
+    """Freeze the clock, because each countdown on this dashboard uses now."""
     freezer.move_to(NOW)
 
 
 class TestTheHeroNeverCountsDownToSomethingUncatchable:
-    """The bug that reached a screen during a line suspension."""
+    """The bug that users saw during a line suspension."""
 
     async def test_a_wholly_cancelled_board_says_so(self, hass: HomeAssistant) -> None:
-        """A five-centimetre "7 MIN" over a train that was not running.
+        """A large "7 MIN" for a train that did not run.
 
-        A cancelled service stays on the board -- that is the point of it
-        being there -- so the fallback taking row zero put the largest element
-        on the page in service of a train nobody could board, with the word
-        Cancelled underneath in eight-point type.
+        A cancelled train stays on the board, so that you can see it. So when
+        the fallback used the first row, the largest text on the page was for
+        a train that nobody could take, with the word Cancelled under it in
+        very small text.
         """
         for index, entity in enumerate(ROWS):
             departure(
@@ -137,8 +138,8 @@ class TestTheHeroNeverCountsDownToSomethingUncatchable:
         output = render(hass, card(HERO))
 
         assert "Every upcoming departure is cancelled" in output
-        # `*min*` is the countdown's unit marker, so its absence is the
-        # absence of a countdown -- which is the whole assertion.
+        # `*min*` is the unit of the countdown. If it is not there, there is no
+        # countdown. That is what this test checks.
         assert "*min*" not in output
 
     async def test_the_fallback_skips_to_a_boardable_train(
@@ -166,10 +167,10 @@ class TestTheHeroNeverCountsDownToSomethingUncatchable:
     async def test_a_cancelled_favourite_is_still_shown(
         self, hass: HomeAssistant
     ) -> None:
-        """The filter is about what to fall back *to*, not about hiding news.
+        """The filter selects the fallback train. It does not hide news.
 
-        If the train you were going to catch is not running, that is the single
-        most important thing this card can tell you.
+        If the train that you planned to take does not run, that is the most
+        important thing that this card can tell you.
         """
         departure(hass, ROWS[0], minutes=20, train_id="6920")
         departure(
@@ -189,7 +190,7 @@ class TestTheHeroNeverCountsDownToSomethingUncatchable:
 
 
 class TestTheTrackPill:
-    """Four states, and the one that must not fire at the wrong station."""
+    """Four states, and the state that must not show at the wrong station."""
 
     async def test_an_assigned_track_is_the_neutral_pill(
         self, hass: HomeAssistant
@@ -202,7 +203,7 @@ class TestTheTrackPill:
     async def test_a_missing_track_inside_the_threshold_is_overdue(
         self, hass: HomeAssistant
     ) -> None:
-        """Only meaningful because the other rows have theirs."""
+        """This has a meaning only because the other rows have tracks."""
         departure(hass, ROWS[0], minutes=4, track=None)
         departure(hass, ROWS[1], minutes=40, track="7")
         departure(hass, FAVORITE, minutes=4, track=None)
@@ -212,11 +213,11 @@ class TestTheTrackPill:
     async def test_a_station_posting_no_tracks_makes_no_claim(
         self, hass: HomeAssistant
     ) -> None:
-        """The same test the integration applies before firing `track_overdue`.
+        """The same check that the integration uses before it fires `track_overdue`.
 
-        Without it, a station that never publishes -- or a feed that drops the
-        field -- reports every train as permanently overdue, which is the
-        loudest possible way of saying nothing.
+        Without it, at a station that never shows tracks (or with a feed that
+        removes the field), all trains would always be overdue. That is a very
+        noisy way to say nothing.
         """
         for entity in ROWS:
             departure(hass, entity, minutes=4, track=None)
@@ -240,10 +241,10 @@ class TestTheTrackPill:
         assert "Track due" in output
 
     def test_the_overdue_threshold_matches_the_integration(self) -> None:
-        """A card contradicting the event it illustrates is worse than neither.
+        """A card that does not agree with its event is worse than no card and no event.
 
-        `TRACK_OVERDUE_LEAD` has moved once already. Nothing links these two
-        numbers but this assertion.
+        `TRACK_OVERDUE_LEAD` has changed one time already. Only this test
+        connects these two numbers.
         """
         minutes = int(TRACK_OVERDUE_LEAD.total_seconds() // 60)
         assert f"mins <= {minutes} %}}**`⚠️ Track overdue`**" in card(HERO)
@@ -251,7 +252,7 @@ class TestTheTrackPill:
     async def test_a_cancelled_train_suppresses_track_and_overdue_pills(
         self, hass: HomeAssistant
     ) -> None:
-        """Cancelled trains never get a track and must not show Track overdue."""
+        """Cancelled trains never get a track, and must not show Track overdue."""
         departure(hass, ROWS[0], minutes=4, track="7")
         departure(
             hass,
@@ -272,7 +273,7 @@ class TestTheTrackPill:
         assert "Track 3 (likely)" not in output
 
     async def test_a_signaled_track_shows_as_likely(self, hass: HomeAssistant) -> None:
-        """Before the board posts, a RailData signaled track stands in."""
+        """Before the board shows a track, the card shows the RailData signal track."""
         departure(hass, ROWS[0], minutes=12, track=None, signaled_track="3")
         departure(hass, FAVORITE, minutes=12, track=None, signaled_track="3")
 
@@ -295,7 +296,7 @@ class TestTheTrackPill:
 
 
 class TestCrowding:
-    """Where to stand, and only when standing elsewhere would help."""
+    """Where to stand, and only when another place would be better."""
 
     async def test_it_names_the_emptier_end(self, hass: HomeAssistant) -> None:
         cars = [
@@ -310,7 +311,7 @@ class TestCrowding:
     async def test_a_uniformly_full_train_says_nothing(
         self, hass: HomeAssistant
     ) -> None:
-        """ "Front busy, middle busy, back busy" is three facts and no decision."""
+        """ "Front busy, middle busy, back busy" gives three facts and no decision."""
         cars = [
             {"number": "1", "position": "Front", "crowding": "heavy"},
             {"number": "2", "position": "Back", "crowding": "heavy"},
@@ -322,7 +323,7 @@ class TestCrowding:
 
 
 class TestTheDeparturesTable:
-    """Aligned columns, which is what makes three departures glanceable."""
+    """Aligned columns, which make three departures easy to read quickly."""
 
     async def test_each_row_carries_its_track(self, hass: HomeAssistant) -> None:
         departure(hass, ROWS[0], minutes=12, train_id="6320", track="4")
@@ -443,21 +444,21 @@ class TestServiceNotices:
 
 
 class TestTheTwoViewsStayInStep:
-    """Morning and evening are one card set with one string changed."""
+    """Morning and evening are the same cards with one different string."""
 
     def test_they_are_identical_apart_from_the_commute(self) -> None:
-        """Every fix has to land in both, and nothing else enforces that.
+        """Each fix must go into both, and only this test makes sure of it.
 
-        The prefix is set on each card's first line precisely so this holds;
-        without the check, a fix applied to one view and not the other is
-        invisible until someone reads the wrong half of their commute.
+        Each card sets the prefix on its first line so that this is true.
+        Without the test, nobody sees a fix that is in one view but not in the
+        other, until someone reads the wrong direction of their commute.
         """
         _, morning, evening = views()
 
         def normalise(view: dict[str, Any], prefix: str, route: str, icon: str) -> str:
-            # `allow_unicode`, or the arrow in each heading dumps as
-            # `\u2192` and the substitution below silently misses it -- which
-            # reads as the two views differing when they do not.
+            # `allow_unicode` is necessary. If not, the arrow in each heading
+            # is written as `\u2192`, and the replacement below does not find
+            # it. Then the two views seem different when they are not.
             text = yaml.safe_dump(view["sections"], sort_keys=True, allow_unicode=True)
             return text.replace(prefix, "P").replace(route, "R").replace(icon, "I")
 
@@ -474,15 +475,15 @@ class TestTheTwoViewsStayInStep:
         )
 
     def test_each_view_keeps_the_path_the_blueprint_links_to(self) -> None:
-        """Renaming a view breaks the Live Activity's tap-through silently."""
+        """If you rename a view, the tap on the Live Activity stops working with no error."""
         assert [view["path"] for view in views()][1:] == ["morning", "evening"]
 
 
 class TestNowFollowsTheClock:
-    """The first tab shows whichever commute the time of day calls for."""
+    """The first tab shows the commute for the time of day."""
 
     def test_it_is_the_view_a_bare_dashboard_url_opens(self) -> None:
-        """Home Assistant opens the first view, so the order is the feature."""
+        """Home Assistant opens the first view, so the order is important."""
         assert views()[0]["path"] == "now"
 
     def test_it_shows_the_same_cards_as_each_commute_tab(self) -> None:
@@ -494,7 +495,7 @@ class TestNowFollowsTheClock:
         ]
 
     def test_exactly_one_commute_shows_at_any_hour(self) -> None:
-        """A gap is a blank page and an overlap is two countdowns."""
+        """A gap gives an empty page, and an overlap gives two countdowns."""
         windows = []
         for section in views()[0]["sections"]:
             (condition,) = section["visibility"]
@@ -506,6 +507,6 @@ class TestNowFollowsTheClock:
         assert evening == morning[::-1]
 
     def test_the_commute_tabs_are_never_hidden(self) -> None:
-        """A Live Activity tap must not land on an empty page."""
+        """A tap on a Live Activity must not open an empty page."""
         for view in views()[1:]:
             assert "visibility" not in view["sections"][0]

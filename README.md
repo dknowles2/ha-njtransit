@@ -3,15 +3,16 @@
 [![HACS Custom][hacs-shield]][hacs]
 [![Build and Test][build-shield]][build]
 
-A Home Assistant integration for NJ Transit rail departures and service alerts,
-scoped to a commute you actually take.
+A Home Assistant integration that shows NJ Transit rail departures and service
+alerts for one commute: a trip from one station to another.
 
 > [!WARNING]
-> By default this uses the private GraphQL endpoint behind njtransit.com.
-> There is no official API there, no documentation, and no compatibility
-> promise. It can break without notice. See [Reliability](#reliability).
-> NJ Transit's documented [RailData API](#choosing-a-data-source) is
-> available as an alternative for anyone with a developer account.
+> By default this integration reads from the private GraphQL endpoint that the
+> njtransit.com website uses. NJ Transit does not publish or document that
+> endpoint, and it does not promise to keep it the same. It can stop working
+> at any time. See [Reliability](#reliability).
+> If you have an NJ Transit developer account, you can use NJ Transit's
+> documented [RailData API](#choosing-a-data-source) instead.
 
 ## Contents
 
@@ -29,44 +30,46 @@ scoped to a commute you actually take.
 
 ## Why a commute, not a station
 
-Each config entry is an **origin and a destination**, not just a station. That
-is what lets the integration answer "is my commute broken?" rather than "what
-is on the board?"
+Each config entry is an **origin and a destination**, not one station. This
+lets the integration tell you whether your commute has a problem, not only
+what is on the departure board.
 
-The difference matters because **neither NJ Transit feed is a superset of the
-other.** During a recorded Morris & Essex disruption, the alert feed named
-trains 309, 6311, 6324 and 6607, while the departure board simultaneously
-showed train 6320 cancelled — and said nothing about it in any alert. Watching
-either feed alone misses real problems. This integration correlates the two on
-train number, which is its reason to exist.
+This matters because **each NJ Transit feed has problems that the other one
+does not show.** During a recorded disruption on the Morris & Essex lines, the
+alert feed named trains 309, 6311, 6324 and 6607. At the same time, the
+departure board showed train 6320 as cancelled, and no alert mentioned it. If
+you watch only one feed, you miss real problems. This integration matches the
+two feeds by train number. That is the main reason it exists.
 
-Commutes sharing an origin share a single departure-board poll, so adding
-`Short Hills → New York Penn` and `Short Hills → Hoboken` costs one request per
-interval, not two.
+Commutes that start at the same station share one request to the departure
+board. If you add `Short Hills → New York Penn` and `Short Hills → Hoboken`,
+the integration still sends one board request each interval, not two.
 
 ### Which trains count
 
-"Next usable train" is not simply the top of the board. Departures qualify if
-**either**:
+The "next usable train" is not always the first train on the board. A
+departure counts if **one or both** of these are true:
 
-1. The trip planner says the train serves your origin/destination pair, or
-2. The board's destination label shares a significant word with your
+1. The trip planner says that the train goes from your origin to your
+   destination.
+2. The destination text on the board has an important word in common with your
    destination.
 
-Either is enough, deliberately. The planner alone goes stale and would have
-dropped the cancelled train 6320 — exactly the failure the integration exists
-to prevent. The label alone misses transfer itineraries.
+One of the two is enough. This is on purpose. The trip planner data can be out
+of date, and it would have removed the cancelled train 6320 — the problem
+this integration is meant to catch. The destination text alone misses trips
+where you change trains.
 
-Only **direct, one-seat rides** are surfaced. A Hoboken-bound train that
-reaches Penn Station via a change at Newark Broad Street is a genuine way to
-travel, but the board has no way to tell you where you change or that you must,
-so a row headsigned for somewhere you are not going is worse than a row that is
-missing. For Short Hills → New York Penn that is roughly 23 trains a day, with
-18 more reachable only by changing.
+The integration shows **only direct trains**, where you stay on one train for
+the whole trip. For example, a train marked "Hoboken" can get you to Penn
+Station if you change at Newark Broad Street. But the board cannot tell you
+that you must change, or where. A row that shows a different destination from
+yours is worse than no row. For Short Hills → New York Penn, there are about
+23 direct trains a day, and 18 more that need a change.
 
-Where a station pair has **no** direct service at any hour, the filter fails
-open and transfer itineraries return — an empty board would read as "no trains"
-rather than "no direct trains".
+If no direct train runs between your two stations at any time of day, the
+integration shows the trains that need a change. An empty board would look
+like "no trains", when the true answer is "no direct trains".
 
 ## Installation
 
@@ -78,361 +81,377 @@ rather than "no direct trains".
 
 ### Manual
 
-Download `njtransit.zip` from the [latest release][releases] and extract it into
+Download `njtransit.zip` from the [latest release][releases]. Extract it into
 `config/custom_components/njtransit/`, then restart Home Assistant.
 
-The archive extracts to the integration directory directly — `manifest.json`
-should end up at `config/custom_components/njtransit/manifest.json`.
+The archive extracts the files directly, with no extra folder. The file
+`manifest.json` must be at `config/custom_components/njtransit/manifest.json`.
 
 ## Configuration
 
 Settings → Devices & Services → **Add Integration** → **NJ Transit**.
 
-Choose a [data source](#choosing-a-data-source), then pick an **origin** and,
-optionally, a **destination**. Add the integration again for each additional
-commute, including the reverse direction for the trip home.
+Choose a [data source](#choosing-a-data-source). Then select an **origin**
+and, if you want, a **destination**. To add more commutes, add the integration
+again for each one. This includes the return trip home.
 
-Station names come from NJ Transit's own list and must be used verbatim — most
-end in `Station` or `Terminal`, but `MetLife Stadium` and
-`Penn Station New York` do not. The config flow presents them as a dropdown, so
-there is nothing to type.
+Station names come from NJ Transit's own list, and the integration must use
+them exactly as written. Most names end in `Station` or `Terminal`, but
+`MetLife Stadium` and `Penn Station New York` do not. Setup shows the names in
+a list, so you do not type them.
 
-**Setup suggests your station.** The origin dropdown comes pre-filled with the
-rail station nearest your Home Assistant home location. It is only a
-suggestion — the field stays required and the full list of 167 is still there —
-and it disappears silently if home is unset or the lookup fails, because a
-convenience must never be able to block setup.
+**Setup suggests a station.** The origin list starts with the rail station
+that is nearest to your Home Assistant home location. This is only a
+suggestion. You must still select a station, and all 167 stations are in the
+list. If your home location is not set, or the search fails, setup shows no
+suggestion and gives no error. A helpful extra must never stop you from
+completing setup.
 
-The station list itself carries no coordinates and cannot be made to: SPEC 3.1
-records that asking for `latitude` there nulls the entire response. The
-proximity search is a separate operation that takes a point and answers in
-feet, and it does **not** sort — a reply recorded standing on the Short Hills
-platform lists Millburn first. See SPEC 3.9.
+The station list does not include coordinates, and the integration cannot get
+them from it. SPEC 3.1 explains that if you ask for `latitude` in that list,
+the whole response comes back empty. The nearest-station search is a different
+request. You give it a location, and it gives distances in feet. It does
+**not** sort the results: a reply recorded on the Short Hills platform lists
+Millburn first. See SPEC 3.9.
 
 ### Omitting the destination
 
-An entry with no destination reports the **whole board** for that station,
-unfiltered, and no calendar is created. Useful for a station you pass through
-rather than commute along. The destination is part of an entry's identity and
-cannot be changed later — add another commute instead.
+An entry with no destination shows the **whole departure board** for the
+station, with no filter, and has no calendar. Use this for a station that you
+travel through but do not commute from. You cannot change the destination of
+an entry after you create it. To use a different destination, add a new
+commute.
 
 ## Choosing a data source
 
-The first step of setup asks which API to read from. Both give the same
-departures, alerts, stop lists and calendar; every entity is identical either
-way.
+The first step of setup asks which API to use. Both give the same departures,
+alerts, stop lists and calendar. The entities are the same for both.
 
 | | njtransit.com | RailData API |
 |---|---|---|
 | Account | none | free developer account from [developer.njtransit.com](https://developer.njtransit.com/registration) |
-| Status | private, undocumented, can change without notice | documented, versioned |
-| Track at New York Penn | when the board posts it, about 10 min before departure | **also from the signaling system, about 20 min before departure** |
-| Planned advisories sensor | populated | always 0 — the feed carries live messages only |
-| Service alert poll interval | per-commute option (default 120 s) | fixed at 120 s per account, shared by every commute on it |
-| Transfer itineraries | shown where nothing runs direct | not available; such a commute falls back to label matching |
+| Status | private and not documented; can change at any time | documented, with versions |
+| Track at New York Penn | when the board shows it, about 10 min before departure | **also from the signal system, about 20 min before departure** |
+| Planned advisories sensor | has data | always 0 — the feed has only live messages |
+| Service alert poll interval | set per commute (default 120 s) | fixed at 120 s for each account, shared by all its commutes |
+| Trips with a change of train | shown where no direct train runs | not available; such a commute uses destination-text matching only |
 
-**The signaling track is the reason to bother.** At New York Penn, RailData's
-vehicle feed reports which track circuit each train is standing on, and Penn's
-platform circuits decode to platform numbers. For roughly two thirds of
-departures the set is on its platform well before the board says so — a median
-of about 20 minutes before departure, against the board's 10 — and across
-several days of comparison the signal matched the board 229 times out of 231.
-It appears on the departure sensors as `signaled_track`, with `track_source`
-saying which answer is current. Only New York Penn is decoded so far; other
-stations report `null`.
+**The signal track is the main reason to use RailData.** At New York Penn,
+RailData's vehicle feed tells which section of track each train is on. The
+integration converts the track sections at Penn's platforms to platform
+numbers. For about two thirds of departures, the train is at its platform
+before the board shows the track. The median is about 20 minutes before
+departure; the board's median is 10. Over several days of comparison, the
+signal and the board agreed 229 times out of 231. The departure sensors show
+this value as `signaled_track`, and `track_source` tells you which value is
+current. The integration decodes only New York Penn at this time. For other
+stations the value is `null`.
 
-RailData rations its calls: ten sign-ins a day, five schedule downloads a day,
-40,000 realtime calls a day. The integration keeps the sign-in token and each
-station's daily schedule in Home Assistant's storage so restarts do not spend
-them again. Two commutes on the same account share everything. A board poll a
-minute plus the signaling feed beside it is under 3,000 calls a day.
+RailData limits how many calls you can make: ten sign-ins a day, five schedule
+downloads a day, and 40,000 live-data calls a day. The integration keeps the
+sign-in token and each station's daily schedule in Home Assistant's storage,
+so a restart does not use them again. Two commutes on the same account share
+all of this. One board request each minute, plus the signal feed, is fewer
+than 3,000 calls a day.
 
-**A RailData account is its own entry.** Choosing RailData for a commute asks
-for a username and password only the first time; after that, adding another
-commute on the same NJ Transit account offers it in a list instead of asking
-again. Settings → Devices & Services → NJ Transit shows the account entry
-alongside your commutes -- it holds the credentials and the shared client,
-and creates no entities of its own. Removing it removes every commute's
-access to that account; a commute left pointing at a removed or not-yet-loaded
-account shows a retrying "not ready" error rather than crashing, and picks
-itself back up once the account is available again.
+**A RailData account is a separate entry.** The first time you choose RailData
+for a commute, setup asks for a username and password. After that, when you
+add another commute on the same NJ Transit account, setup shows the account in
+a list and does not ask again. Settings → Devices & Services → NJ Transit
+shows the account entry next to your commutes. The account entry holds the
+credentials and the shared connection, and it has no entities. If you remove
+the account entry, no commute can use that account. If a commute uses an
+account that you removed, or that has not loaded yet, the commute shows a
+"not ready" error and tries again. It does not crash. When the account is
+available again, the commute starts to work again.
 
-To switch an existing commute between sources, open the entry and choose
-**Reconfigure**. Stations and options are kept; only the client underneath
-changes, and switching to RailData goes through the same account picker as
-adding a commute. If NJ Transit rejects an account's stored password later,
-Home Assistant asks for a new one on the **account** entry -- fixing it there
-fixes every commute on that account at once, rather than asking once per
-commute.
+To change the data source of a commute, open the entry and select
+**Reconfigure**. The stations and options stay the same; only the data source
+changes. If you change to RailData, you use the same account list as when you
+add a commute. If NJ Transit later rejects the stored password for an account,
+Home Assistant asks for a new password on the **account** entry. When you
+correct it there, all commutes on that account start to work again. You do not
+need to correct each commute.
 
-Station proximity — the nearest-station suggestion at setup and the
-`origin_latitude`/`origin_longitude` attributes — always comes from
-njtransit.com, whichever source the commute reads from. RailData publishes no
-coordinates, and this is a one-off anonymous lookup of a public fact rather
-than a feed.
+The nearest-station suggestion at setup, and the
+`origin_latitude`/`origin_longitude` attributes, always come from
+njtransit.com, for both data sources. RailData does not publish coordinates.
+This is one anonymous request for public data, not a feed that the
+integration reads again and again.
 
 ## Options
 
-Settings → Devices & Services → NJ Transit → the entry → **Configure**. Per
-commute, so directions can differ.
+Settings → Devices & Services → NJ Transit → the entry → **Configure**. Each
+commute has its own options, so the morning and evening trips can be
+different.
 
 | Option | Default | Range | Notes |
 |---|---|---|---|
-| Departure board poll interval | 60 s | 30–3600 | NJ Transit caches for 30 s; polling faster gains nothing |
-| Service alert poll interval | 120 s | 30–3600 | `njtransit.com` only; RailData polls alerts per account at a fixed 120 s interval |
-| Upcoming departures to show | 3 | 1–10 | Number of `departure_*` sensors created |
-| Delay before disrupted | 10 min | 1–60 | How late counts as disrupted |
-| Lookahead | 90 min | 15–240 | Departures beyond this are ignored by the disruption sensor |
-| Favorite trains | none | — | Picked from the day's direct trains, labelled by departure time |
+| Departure board poll interval | 60 s | 30–3600 | NJ Transit keeps the same data for 30 s; a shorter interval gives no new data |
+| Service alert poll interval | 120 s | 30–3600 | `njtransit.com` only; RailData reads alerts for each account every 120 s |
+| Upcoming departures to show | 3 | 1–10 | Number of `departure_*` sensors |
+| Delay before disrupted | 10 min | 1–60 | How late a train must be to count as a disruption |
+| Lookahead | 90 min | 15–240 | The disruption sensor ignores departures later than this |
+| Favorite trains | none | — | Select from the day's direct trains, shown by departure time |
 
-Changing most options reloads the entry, so entities go `unavailable` for a
-few seconds. **Favorite trains is the exception** — entities read it live, so
-changing it takes effect immediately with nothing going unavailable.
+When you change most options, the entry reloads, and the entities are
+`unavailable` for a few seconds. **Favorite trains is different.** The
+entities read it directly, so the change starts at once and no entity becomes
+unavailable.
 
-**Lookahead is the option to reach for first if alerts feel wrong.** At 90
-minutes the disruption sensor reports on trains an hour and a half out, which
-during a commute window can mean trains you were never going to take.
+**If you get alerts that you do not want, change Lookahead first.** At 90
+minutes, the disruption sensor reports on trains that leave up to an hour and
+a half from now. During your commute, those can be trains that you were never
+going to take.
 
 ## Entities
 
-`<commute>` below is the entry title slugified, e.g.
-`short_hills_station_to_new_york_penn_station`.
+In the names below, `<commute>` is the entry title in lowercase with
+underscores, for example `short_hills_station_to_new_york_penn_station`.
 
 ### `binary_sensor.<commute>_commute_disrupted`
 
-`device_class: problem`. **The entity this integration exists for.** On when
-any of three independent conditions holds for a departure inside the lookahead
-window:
+`device_class: problem`. **This is the most important entity.** It is on when
+one or more of these is true for a departure in the lookahead period:
 
-1. A train is cancelled on the board.
-2. A train is running at or past the delay threshold.
-3. A train is named in a live alert.
+1. The board shows a train as cancelled.
+2. A train is late by the delay threshold or more.
+3. A live alert names a train.
 
-The third is what a departure board alone cannot give you; the first is what an
-alert feed alone cannot.
+The departure board alone cannot give you the third. The alert feed alone
+cannot give you the first.
 
 | Attribute | Description |
 |---|---|
-| `reasons` | Human-readable list, e.g. `Train 6320 (8:12 AM) is cancelled` |
-| `affected_trains` | Train IDs behind those reasons |
-| `upcoming_trains` | Every train in the lookahead window |
-| `delay_threshold` | The configured threshold, in minutes |
-| `lookahead_minutes` | The configured window |
+| `reasons` | A list in plain words, for example `Train 6320 (8:12 AM) is cancelled` |
+| `affected_trains` | The train IDs in those reasons |
+| `upcoming_trains` | All trains in the lookahead period |
+| `delay_threshold` | The delay threshold that you set, in minutes |
+| `lookahead_minutes` | The lookahead period that you set |
 
-`reasons` is the attribute to build automations on — see
+Use `reasons` in your automations. See
 [Automation examples](#automation-examples).
 
 ### `sensor.<commute>_next_departure`, `sensor.<commute>_departure_2`, …
 
-`device_class: timestamp`. The state is the scheduled departure as a real
-timestamp, so `as_timestamp()` and relative-time rendering work.
+`device_class: timestamp`. The state is the scheduled departure time as a full
+timestamp, so `as_timestamp()` and "in 5 minutes" displays work.
 
-The index is stable in a way a raw board position is not: `departure_2` is
-always the second train you could actually take, not whatever happens to be
-second on the screen.
+The number in the name always means the same thing: `departure_2` is the
+second train that you can take. It is not the second row on the board.
 
-The state is `unknown`, not `unavailable`, when no more trains run today — the
-integration is working, there is simply no train.
+When no more trains run today, the state is `unknown`, not `unavailable`. The
+integration is working; there is no train.
 
 | Attribute | Description |
 |---|---|
-| `train_id` | A **string**, not a number — Trenton's board carries Amtrak IDs like `A79` |
-| `destination` | Headsign text, e.g. `New York -SEC` |
-| `line` | e.g. `Morristown Line` |
-| `track` | Platform as the board posts it, or `null` until assigned |
-| `signaled_track` | Platform the signaling system last showed the train standing on, or `null`. Held while the train sits still, cleared if it moves off. RailData source, New York Penn only — see [Choosing a data source](#choosing-a-data-source) |
-| `track_source` | `board` once the board has posted, `signaled` when only the signaling system has, `null` when neither |
-| `status` | Normalized: `on_time`, `delayed`, `cancelled`, `boarding`, `all_aboard`, `departed`, `unknown` |
-| `status_raw` | The board's own text, e.g. `in 21 Min`. Empty until realtime data exists |
-| `status_text` | One phrase combining status and delay — see below |
-| `delay_minutes` | Minutes late, or `null` when nothing is known |
-| `inline_message` | Per-train note from the board |
-| `crowding` | Worst level across the consist |
-| `cars` | Per-car number, position and crowding |
-| `alerts` | Alert messages naming this train |
+| `train_id` | A **string**, not a number. Trenton's board includes Amtrak IDs such as `A79` |
+| `destination` | The destination text shown on the train, for example `New York -SEC` |
+| `line` | For example `Morristown Line` |
+| `track` | The platform that the board shows, or `null` until it has one |
+| `signaled_track` | The platform where the signal system last showed the train, or `null`. Kept while the train does not move, and cleared if it moves away. RailData source and New York Penn only. See [Choosing a data source](#choosing-a-data-source) |
+| `track_source` | `board` when the board shows a track, `signaled` when only the signal system does, `null` when neither does |
+| `status` | One of: `on_time`, `delayed`, `cancelled`, `boarding`, `all_aboard`, `departed`, `unknown` |
+| `status_raw` | The board's own text, for example `in 21 Min`. Empty until there is live data |
+| `status_text` | One phrase for the status and the delay. See below |
+| `delay_minutes` | How many minutes late, or `null` when this is not known |
+| `inline_message` | A note about this train from the board |
+| `crowding` | The most crowded level of all the cars in the train |
+| `cars` | The number, position and crowding of each car |
+| `alerts` | Alert messages that name this train |
 
-**`status_text`** is the one to display. `status` and `delay_minutes` are
-separate and neither is sufficient alone — the enum cannot say *how* late, and
-the delay is `null` for a cancelled train:
+**Show `status_text` in your displays.** `status` and `delay_minutes` are
+separate, and you need both. `status` cannot tell you *how* late the train is,
+and `delay_minutes` is `null` for a cancelled train:
 
 | `status` | `delay_minutes` | `status_text` |
 |---|---|---|
-| `cancelled` | anything | `Cancelled` |
+| `cancelled` | any value | `Cancelled` |
 | `delayed` | 22 | `22 min late` |
 | `boarding` | `null` | `Boarding` |
 | `on_time` | 0 | `On time` |
 | `on_time` | `null` | `""` |
 
-Empty rather than `On time` when there is no realtime data yet, which is normal
-for departures more than about an hour out. **Nothing being known is not the
-same as knowing the train is punctual** — the same reason `delay_minutes` is
-nullable.
+When there is no live data yet, `status_text` is empty, not `On time`. This is
+normal for departures more than about an hour away. **If nothing is known,
+that does not mean the train is on time.** This is also why `delay_minutes`
+can be `null`.
 
 ### `event.<commute>_train_event`
 
-Discrete things that happen to a train, as opposed to the binary sensor's
-"is it broken right now". Event types:
+This entity reports single changes that happen to a train. The binary sensor
+tells you if there is a problem now; this entity tells you when something
+changed. Event types:
 
 | Type | Fires when |
 |---|---|
-| `cancelled` | A train becomes cancelled |
-| `delayed` | A train crosses the delay threshold |
-| `track_changed` | A train is moved **after** a track was published |
-| `alerted` | A train is newly named in a live alert |
-| `line_cancellation` | A train on your line that you **cannot** use, running shortly ahead of one you can, is cancelled |
-| `track_overdue` | Six minutes to departure and still no track |
+| `cancelled` | A train is cancelled |
+| `delayed` | A train becomes late by the delay threshold or more |
+| `track_changed` | A train moves to a different track **after** the board showed a track |
+| `alerted` | A live alert names a train for the first time |
+| `line_cancellation` | A train on your line that you **cannot** use is cancelled, and it was due to run a short time before a train that you can use |
+| `track_overdue` | The train leaves in six minutes and there is still no track |
 
-Only transitions fire. An ongoing problem does not re-fire every poll, and
-nothing fires for the state that existed at startup — otherwise every restart
-would replay the morning's problems.
+An event fires only when something changes. A problem that continues does not
+fire again at each poll. Problems that existed when Home Assistant started do
+not fire. If they did, each restart would repeat all of the morning's
+problems.
 
-A first track assignment is deliberately not a `track_changed`; the board
-simply had no track yet. Being *moved* is the actionable case, and the event
-carries `previous_track` alongside the new one.
+When the board shows a track for the first time, that is not a
+`track_changed`. Before then, the board had no track. You need to know when a
+train *moves* to a different track, and the event gives `previous_track` and
+the new track.
 
-`track_overdue` comes from something regular riders already do. At New York
-Penn, NJ Transit publishes a track a median of **8.8 minutes** before
-departure, with an interquartile range of **1.9 minutes** — a scheduled process
-rather than a tendency, which is exactly why a deviation from it is felt. A
-train still without a track inside six minutes is in the slowest tenth, and
-nothing else on the board says so yet.
+`track_overdue` does what many riders already do. At New York Penn, NJ
+Transit shows a track a median of **8.8 minutes** before departure, and the
+middle half of the values are inside a range of **1.9 minutes**. The time is
+very regular, so riders notice when it is late. A train that still has no
+track six minutes before departure is in the slowest ten percent, and nothing
+else on the board tells you yet.
 
-Two things it will not do. It stays quiet for cancelled trains, which were
-never getting a track. And it stays quiet unless the station is publishing
-tracks at all — the signal is "late while others are getting theirs", which
-means nothing at a station where nobody is.
+It does not fire in two cases. It does not fire for cancelled trains, because
+they will not get a track. It also does not fire if the station is not showing
+tracks for any train. The event means "late while other trains get their
+tracks", and that has no meaning at a station where no train has a track.
 
-Whether a late track *predicts* a bad commute or merely restates one already
-visible is still being measured — a train already running late has its track
-posted late by definition. The event is useful either way; the correlation is
-a separate question the integration is collecting data to answer.
+We do not know yet if a late track *predicts* a bad commute, or only tells
+you about a problem that you can already see. A train that is already late
+gets its track late too. The event is useful in both cases. The integration
+collects data to answer that question separately.
 
-`line_cancellation` is the one that needs explaining. A cancelled service you
-could have taken is already reported; one you could *not* is the service whose
-stops and passengers land on your train instead — your train ends up making
-the cancelled train's calls, and NJ Transit often issues no alert about it.
+`line_cancellation` needs more explanation. The integration already reports a
+cancelled train that you could have taken. This event is about a cancelled
+train that you could *not* take. Its passengers and its stops often move to
+your train, so your train must make the stops of the cancelled train. NJ
+Transit often sends no alert about this.
 
-It costs nothing extra: the departure board is fetched per **station**, not per
-commute, so those rows are already in hand and the destination filter simply
-discards them. No second commute to configure. Events carry `affects_train`,
-naming the train of yours that runs behind it.
+This event needs no extra requests. The integration gets the departure board
+for each **station**, not for each commute, so it already has those rows. The
+destination filter usually removes them. You do not need to set up a second
+commute. Each event has `affects_train`, which names your train that runs
+after the cancelled one.
 
-It is an inference, not a fact about your journey — it says the conditions
-existed, not that your train was slowed. That is why it is a separate event
-type rather than part of `commute_disrupted`, which drives alerts and would
-get mushier for it.
+This event is a guess, not a fact about your trip. It tells you that the
+conditions were there, not that your train was late. For this reason it is a
+separate event type and is not part of `commute_disrupted`. That sensor sends
+alerts, and this guess would make those alerts less accurate.
 
-Each event carries `train_id`, `scheduled`, `destination`, `track`,
-`status_text` and `delay_minutes`, so an automation can act without a second
-lookup.
+Each event includes `train_id`, `scheduled`, `destination`, `track`,
+`status_text` and `delay_minutes`, so an automation does not need to look up
+the train again.
 
-This is the entity to build on rather than diffing `reasons` by hand.
+Use this entity in automations. Do not compare `reasons` yourself.
 
 ### `sensor.<commute>_next_favorite`
 
-`device_class: timestamp`. When the next train **you actually catch** leaves,
-as opposed to whichever usable train is soonest.
+`device_class: timestamp`. The departure time of the next train **that you
+usually take**, not the next usable train.
 
-Set the **Favorite trains** option to a list of train numbers. NJ Transit
-numbers are stable across weekdays — the 7:48 from Short Hills is 6662 every
-weekday — and they are what alerts name, so they correlate cleanly.
+Set the **Favorite trains** option to a list of train numbers. NJ Transit uses
+the same train numbers every weekday. For example, the 7:48 from Short Hills
+is 6662 every weekday. Alerts also use these numbers, so the two match
+easily.
 
-`unknown` when no favourite runs again today, and when no favourites are
-configured. An empty list means "not using this", not "every train qualifies".
+The state is `unknown` when no favorite train runs again today, and when you
+have not set any favorite trains. An empty list means "do not use this
+feature". It does not mean "all trains are favorites".
 
-Carries the same attributes as the numbered departure sensors, so an
-automation need not care which entity it read a train from, plus:
+This sensor has the same attributes as the numbered departure sensors, so an
+automation can read a train from either one. It also has:
 
 | Attribute | Description |
 |---|---|
-| `favorites` | The configured train numbers, normalized |
-| `origin_latitude` | Latitude of the origin station (absent if unknown) |
-| `origin_longitude` | Longitude of the origin station (absent if unknown) |
+| `favorites` | The train numbers that you set, in a standard form |
+| `origin_latitude` | Latitude of the origin station (not shown if not known) |
+| `origin_longitude` | Longitude of the origin station (not shown if not known) |
 
-Every departure sensor also gains a `favorite` boolean, so a dashboard can
-highlight your train in a list without a second lookup.
+Each departure sensor also has a `favorite` attribute that is true or false,
+so a dashboard can highlight your train in a list.
 
 ### `sensor.<commute>_stops_away`
 
-How far your favourite train is from your station, in stops.
+How many stops your favorite train is from your station.
 
-The board says when a train is *due*. Only the stop list says where it
-actually **is** — the difference between "the 7:33 is 4 late" and "the 7:33
-has just left Summit, one stop away".
+The board tells you when a train is *due*. Only the stop list tells you where
+the train **is now**. This is the difference between "the 7:33 is 4 minutes
+late" and "the 7:33 has just left Summit, one stop away".
 
-`0` means your station is the next call. `unknown` when the train has already
-passed, is not running today, or no favourite is close enough to follow.
+`0` means that your station is the next stop. The state is `unknown` when the
+train has already gone past, is not running today, or when no favorite train
+is near enough to follow.
 
 | Attribute | Description |
 |---|---|
-| `train_id` | The train being followed |
-| `last_departed` | The most recent stop it has left |
-| `next_stop` | Where it is heading |
+| `train_id` | The train that the sensor follows |
+| `last_departed` | The last stop that the train left |
+| `next_stop` | The next stop of the train |
 | `due_at_origin` | Scheduled time at your station |
-| `due_at_destination` | Scheduled time at the other end |
-| `eta_at_destination` | Estimated arrival at the other end (`due_at_destination` shifted by `minutes_late`) |
-| `minutes_late` | Peak observed lateness on this run, in minutes, or `null` when unknown |
-| `stops_to_destination` | Stops remaining until your destination |
-| `on_board` | `true` once the train has passed your origin with your destination still ahead |
-| `stops_total` | Stops on the whole run |
-| `stops_remaining` | Names of the stops still ahead |
+| `due_at_destination` | Scheduled time at your destination |
+| `eta_at_destination` | Estimated arrival at your destination (`due_at_destination` plus `minutes_late`) |
+| `minutes_late` | The most minutes late seen on this trip, or `null` when not known |
+| `stops_to_destination` | The number of stops until your destination |
+| `on_board` | `true` when the train has gone past your origin and has not yet reached your destination |
+| `stops_total` | The number of stops on the whole trip |
+| `stops_remaining` | The names of the stops still to come |
 
-This costs **one extra request per poll**, and only while a favourite is
-inside the lookahead window. The stop list cannot be batched from the board,
-so following every train would be a request each — which is why per-train
-tracking waited for favourites to exist.
+This sensor uses **one more request at each poll**, but only while a favorite
+train is in the lookahead period. The integration cannot get the stop list
+from the board request. To follow every train, it would need one request for
+each train. This is why the sensor follows only favorite trains.
 
-Requires **Favorite trains** to be set; without it there is nothing to follow.
+You must set **Favorite trains**. If you do not, there is no train to follow.
 
 ### `sensor.<commute>_delay`
 
-`device_class: duration`, minutes. How late the next usable train is running.
+`device_class: duration`, in minutes. How late the next usable train is.
 
-`unknown` when the board has no realtime data for that train yet. Reporting
-zero would claim the train is on time when nothing is actually known.
+The state is `unknown` when the board has no live data for that train yet. A
+value of zero would say that the train is on time when nobody knows.
 
 ### `sensor.<commute>_crowding`
 
-`device_class: enum`: `light`, `moderate`, `heavy`, `unknown`. The worst level
-across the consist, so it errs toward warning you.
+`device_class: enum`: `light`, `moderate`, `heavy`, `unknown`. The most
+crowded level of all the cars in the train, so it warns you when any part of
+the train is full.
 
-The `positions` attribute maps `front` / `middle` / `back` to their levels,
-which makes "sit at the back" answerable. Absent for most departures — the
-board only carries consist data for imminent ones.
+The `positions` attribute gives the level for the `front`, `middle` and `back`
+of the train, so you can decide where to sit. Most departures do not have this
+attribute, because the board gives car data only for trains that leave soon.
 
 ### `sensor.<commute>_service_alerts` and `sensor.<commute>_planned_advisories`
 
-Count of alerts on the lines this commute runs on. Live incidents and planned
-advisories are separate entities because they want different reactions: one
-means leave now, the other means remember it next weekend.
+The number of alerts on the lines that this commute uses. Live problems and
+planned changes are separate entities because you react to them differently:
+for one you leave now, and for the other you remember it for next weekend.
 
 | Attribute | Description |
 |---|---|
-| `messages` | Alert text |
-| `urls` | Links to full advisories, where provided |
-| `lines` | Line codes the alerts cover |
-| `train_ids` | Every train named across the alerts |
-| `affects_my_trains` | The subset that are on **your** board right now |
+| `messages` | The alert text |
+| `urls` | Links to the full advisories, if there are any |
+| `lines` | The line codes that the alerts are about |
+| `train_ids` | All trains that the alerts name |
+| `affects_my_trains` | The trains from `train_ids` that are on **your** board now |
 
-`affects_my_trains` is the useful one — it is the intersection the disruption
-sensor is built from.
+`affects_my_trains` is the most useful attribute. The disruption sensor uses
+it.
 
 ### `calendar.<commute>_departures`
 
-Scheduled departures for today and tomorrow, one event per train.
+The scheduled departures for today and tomorrow, with one event for each
+train.
 
-- **Summary** — `Train 6328 to New York Penn Station`, prefixed
-  `CANCELLED — ` when the live board says so
-- **Description** — scheduled journey time, plus `Change trains:` where an
-  itinerary requires it
+- **Summary** — `Train 6328 to New York Penn Station`. It starts with
+  `CANCELLED — ` when the live board shows that the train is cancelled
+- **Description** — the scheduled trip time, and `Change trains:` if you must
+  change trains
 - **Location** — the origin station
-- **Start / end** — scheduled departure and arrival
+- **Start / end** — the scheduled departure and arrival
 
-The calendar is the **timetable**, not realtime. A cancelled train still
-appears as an event; the cancellation is folded into the summary only for
-departures close enough to be on the live board.
+The calendar is the **timetable**, not live data. A cancelled train still
+shows as an event. The summary shows the cancellation only for departures that
+are on the live board.
 
-Not created for entries without a destination.
+Entries with no destination do not have a calendar.
 
 ## Automation examples
 
@@ -440,49 +459,58 @@ Not created for entries without a destination.
 
 [![Import blueprint][import-shield]][import]
 
-The alert automation is packaged as a blueprint. Import it with the badge
-above, or Settings → Automations & Scenes → Blueprints → **Import Blueprint**
-and paste:
+The alert automation is available as a blueprint. Use the button above to
+import it. Or go to Settings → Automations & Scenes → Blueprints → **Import
+Blueprint** and paste:
 
 ```
 https://github.com/dknowles2/ha-njtransit/blob/main/blueprints/automation/njtransit/commute_disruption.yaml
 ```
 
 > [!NOTE]
-> HACS won't install this — a HACS repository has one category, and this one
-> is `integration`. Import by URL instead; it works from any repository.
+> HACS cannot install this blueprint. A HACS repository has one category, and
+> the category of this repository is `integration`. Import it from the URL
+> instead. This works for blueprints from any repository.
 
-Four inputs: the **commute** to watch, an optional **schedule** limiting it to
-hours you actually travel, optional **commute days** — on/off entities such as
-a [Workday][workday] sensor that must all be `on`, so holidays and days off
-stay quiet — and the **actions** to run. Your actions get two variables:
+The blueprint has four inputs:
+
+- The **commute** to watch.
+- A **schedule** (optional) for the hours when you travel.
+- **Commute days** (optional): on/off entities, for example a
+  [Workday][workday] sensor. All of them must be `on`, so you get no alerts on
+  holidays and days off.
+- The **actions** to run.
+
+Your actions get two variables:
 
 | Variable | Contents |
 |---|---|
-| `fresh_reasons` | List of newly appeared problems |
-| `commute_name` | e.g. `Short Hills Station to New York Penn Station` |
+| `fresh_reasons` | A list of the new problems |
+| `commute_name` | For example `Short Hills Station to New York Penn Station` |
 
 A typical notification body is `{{ fresh_reasons | join('\n') }}`.
 
-One automation per direction. How late a train must be before it counts is the
-**delay before disrupted** option on the integration entry, not a blueprint
-input — `reasons` is generated from it.
+Make one automation for each direction. To set how late a train must be
+before it counts, use the **delay before disrupted** option on the integration
+entry. It is not a blueprint input, because the integration uses it to make
+`reasons`.
 
 ### Blueprint: favorite train Live Activity
 
 [![Import blueprint][import-live-shield]][import-live]
 
-Puts your next favourite train on the iPhone Lock Screen and Dynamic Island as
-departure approaches, using [Live Activities][live-activities]. Requires
-iOS 17.2+ and Home Assistant 2026.7 or later.
+This blueprint shows your next favorite train on the iPhone Lock Screen and in
+the Dynamic Island before it leaves. It uses
+[Live Activities][live-activities]. You need iOS 17.2 or later and Home
+Assistant 2026.7 or later.
 
-Set the commute's **Favorite trains** option first — this blueprint reads
-`sensor.<commute>_next_favorite`, which is `unknown` until there is a favourite
-to report.
+First, set the **Favorite trains** option for the commute. This blueprint
+reads `sensor.<commute>_next_favorite`, which is `unknown` until there is a
+favorite train to show.
 
-The activity appears once the train is inside the lead time, refreshes when its
-status or track changes, and clears after departure. Updates reuse the same
-`tag`, so they are silent.
+The activity appears when the train is inside the lead time. It updates when
+the status or track of the train changes, and it goes away after departure.
+Each update uses the same `tag`, so updates make no sound.
 
 It shows the train, its track, its status and how full it is:
 
@@ -490,228 +518,234 @@ It shows the train, its track, its status and how full it is:
 Train 6643 · Track 4 · 12 min late · Filling up
 ```
 
-On the [RailData source](#choosing-a-data-source) at New York Penn the track
-can be known before the board posts it. Until it does, the activity shows the
-signaling system's platform as a likelihood — `Track 4 (likely)` — and drops
-the hedge the moment the board confirms. The board always wins if the two ever
-disagree.
+With the [RailData source](#choosing-a-data-source) at New York Penn, the
+track can be known before the board shows it. Until the board shows it, the
+activity shows the signal system's platform with "(likely)", for example
+`Track 4 (likely)`. When the board shows the track, the activity removes
+"(likely)". If the two are different, the activity always uses the board's
+track.
 
-Busyness comes from the per-car crowding the board already carries, so it costs
-nothing extra — but the board only publishes consist data for imminent
-departures, so expect it part way through the countdown rather than at the
-start. A quiet train says nothing: only *Filling up* and *Busy* appear, because
-a field that is always populated stops being read.
+The crowding value comes from the car data on the board, so it needs no
+extra requests. But the board gives car data only for trains that leave soon,
+so you usually see it only after the countdown starts. When a train is not
+crowded, the activity shows nothing. It shows only *Filling up* and *Busy*,
+because people stop reading a value that is always there.
 
-The countdown is a `chronometer`, which ticks on the phone. That is why the
-automation does not push once a minute — only a real change needs sending, and
-iOS rate-limits Live Activity updates.
+The countdown is a `chronometer`, which the phone updates itself. So the
+automation does not send an update each minute. It sends an update only when
+something changes, and iOS limits how often a Live Activity can update.
 
-**Once you are aboard.** When the train you were waiting for leaves, the
-activity stops counting down to a departure that has happened and starts
-counting down to your arrival, showing how many stops are left and the next
-station. It clears when you get there rather than a couple of minutes after
+**When you are on the train.** When your train leaves, the activity stops the
+countdown to departure. It starts a countdown to your arrival, and shows how
+many stops are left and the next station. It goes away when you arrive, not a
+few minutes after departure.
+
+For this, the blueprint needs the commute's **Stops away** sensor. If you do
+not set it, the blueprint finds it from the favorite sensor. It is the only
+sensor that has data for this part of the trip. The departure board removes a
+train when it leaves, and `sensor.<commute>_next_favorite` has already moved on
+to the next favorite train, not the train that you are on.
+
+The blueprint cannot know if you got on the train. Home Assistant does not
+know which platform you are on, so the blueprint follows the train that you
+were waiting for. If you did not get on, use **Dismiss**.
+
+The arrival time is the scheduled arrival plus how late the train is. The
+blueprint calculates this from the stop list only. If the train is late to a
+stop, the delay is at least that much. The estimate is never earlier than
+this, on purpose. To say that a train will make up time is a guess, and people
+use this time to decide if they must run to catch a connection.
+
+**Only during your commute.** If you set a **Commute window** schedule, the
+blueprint sends the activity only while the schedule is on. If you leave it
+empty, the time of day has no effect.
+
+This and **Only on commute days** are how the blueprint knows a day off from a
+commute day. Your location cannot tell it this. On a day when you work from
+home, you are at home in the morning. You are also at home on a day when you
+*are* about to go to the train. No radius or zone can tell these two apart,
+because they are the same place. A schedule for Tuesday to Thursday does
+nothing on a Friday.
+
+But a schedule is the same each week, so a Tuesday when you work from home, or
+a holiday, is still inside it. **Only on commute days** takes on/off entities,
+for example a Workday sensor or a template binary sensor that reads a
+work-location calendar. All of them must be `on` for the blueprint to send the
+activity. The disruption blueprint has the same input. It also controls the
+arrival countdown.
+
+The blueprint also resets the dismissed flag when the window ends. It did
+this before the window controlled anything else. If you set a schedule and
+expect notifications outside it, note that this has changed.
+
+The window also controls the arrival countdown, so make it long enough for the
+whole trip. If the window ends at 10:00, the countdown for a train that
+arrives at 10:15 ends at 10:00. In an earlier version, the arrival countdown
+ignored the window. That put a countdown on the Lock Screen on a day off. The
+integration can see that a train left your station (`on_board`), but not that
+you were on it.
+
+**Using your location.** Two optional inputs, **Where you are** (a person or
+device tracker) and **Only when you are in one of these** (zones), stop the
+activity when you could not use it. If you set neither, nothing changes.
+
+The rule is: *are you in a place from which you could still catch this
+train?* This rule solves three different problems:
+
+| Situation | Zones for that automation | Result |
+|---|---|---|
+| You work from home | Evening: your workplace | You are not there, so there is no evening countdown |
+| You are already on the train | Morning: home, or the station | You have left, so there is no countdown to the *next* train |
+| You are still in the city late | Evening: your workplace | You are there, so the countdown continues |
+
+The inputs use zones because zones are how *you* tell Home Assistant which
+places mean "I could catch this train": home, the office, or an area around
+the station that includes the walk to it. Make the morning zone large enough
+for that walk, or add a second zone around the station.
+
+**Or do not use zones.** Leave the zones empty and set **How far from the
+station still counts**. This is one number: a distance from the origin
+station. The integration finds the station's coordinates at setup and shows
+them on the favorite sensor.
+
+If you leave it at 0, the blueprint calculates it: half the distance from your
+home location to the station, with a minimum of 2. One rule works for both
+directions, so there is no separate setting for each direction:
+
+| Direction | Home to station | Calculated radius | Result |
+|---|---|---|---|
+| Outbound | 0.6 | 2 (the minimum) | Includes home and the walk |
+| Return | 17.3 | 8.6 (half) | Includes the whole city, but not home |
+
+The rule uses half the distance because that is the largest radius that
+*cannot* include home. So on a day when you work from home, the return trip
+sends nothing, and you do not have to choose a number.
+
+The unit is the one that your Home Assistant uses: miles on a US
+installation, kilometers in other places. The number box has no unit label,
+because a blueprint cannot know your unit. The calculated value uses the same
+function, so it is correct for both units. Only a number that you type must
+use your unit. (Note: `distance()` gives the unit that your installation uses,
+not always kilometers. A station that is 0.99 km away came back as 0.61.)
+
+If you set zones, the blueprint uses the zones and not the radius. Use zones
+when a radius cannot describe the places that you want.
+
+The blueprint finds if you are in a zone by your distance from the zone and
+the zone's radius. It does not compare the state of a person with a zone name.
+A person entity shows `home` for the home zone, but the zone's name for all
+other zones. A device tracker does not reliably show either.
+
+**If data is missing, the blueprint always shows the activity.** This is true
+if there is no entity, no zone, no coordinates, or a zone that the blueprint
+cannot measure because you renamed it. If the blueprint hid the activity when
+data was missing, you would not know. The countdown would not appear, and you
+would miss the train.
+
+When you are on the train, the location rule does not apply, on purpose. You
+are on the train, so you do not need to catch it. Also, the zones that are
+useful while you wait are the places where you are not while you ride.
+
+**Trains that you do not usually take.** If you turn on **Follow any train once
+your favourites have gone**, the blueprint uses the next departure that goes
+to your destination after your favorite trains have left. This is for evenings
+when you stay late and your usual train left hours ago. It is off by default.
+Without zones, it would show a countdown to some train all day. It works only
+while you are in one of your zones, and inside the commute window if you set
+one.
+
+**Selecting the phone.** The **Phone** input lists the `notify` entities that
+the companion app makes, for example `notify.davids_iphone`. The blueprint
+calls the older `notify.mobile_app_davids_iphone` action for the same device.
+It gets this name from the entity that you select.
+
+The blueprint must do this. A notify entity's `send_message` accepts only a
+message and a title. It has no place for the `data` that holds
+`live_activity`, the tag, or the dismiss action. You can *select* the entity,
+but the blueprint can only *call* the action. You can also type the action
+name directly, so automations made before this input became a list continue
+to work.
+
+Note: the app makes both names from the same device name when it registers.
+That is why one name is the other with a prefix. If you rename the notify
+entity after that, the blueprint cannot find the action, because the action
+name does not change.
+
+**Dismissing the activity.** A Live Activity cannot have buttons, and iOS
+does not tell Home Assistant when you swipe one away. So the blueprint also
+sends a normal notification with a **Dismiss** button. **Press and hold the
+notification, then tap Dismiss.** iOS shows the actions of a notification only
+when you press and hold it. The notification uses the `passive` interruption
+level, so it does not show a banner; it goes directly to Notification Center.
+When you dismiss, the activity ends and the blueprint sends nothing more until
+the window ends. Without this, a second favorite train that leaves soon after
+the one you took would start a countdown while you are on the train.
+
+If you tap the notification once, it opens the dashboard, if you set one. An
+earlier version of the notification said "tap to dismiss". Tapping it opened
+the dashboard, and it looked like the dismiss did not work. The new text
+prevents this.
+
+The blueprint must remember that you dismissed the activity, so it needs an
+`input_boolean` helper. The blueprint resets it when the commute schedule
+ends, or at 3 a.m. if you do not use a schedule. If you leave this input empty,
+there is no button. The activity still appears and still goes away after
 departure.
 
-That needs the commute's **Stops away** sensor, derived from the favourite
-sensor unless you set it explicitly. It is the only thing that can cover this
-stretch: the departure board drops a train the moment it leaves, and
-`sensor.<commute>_next_favorite` has already moved on to whichever favourite
-comes next — not the train you are sitting on.
+**Opening a page when you tap.** The **Open when tapped** input takes a
+dashboard path, for example `/nj-trains/morning`. It is empty by default, on
+purpose. A blueprint cannot install a dashboard, so if you set this, your
+automation needs a dashboard that you make yourself. If it is empty, a tap
+opens Home Assistant at the last page you used, and everything else works the
+same.
 
-It cannot tell whether you actually boarded. Home Assistant cannot see which
-platform you are standing on, so it follows the train you were waiting for; if
-you watched it go, use **Dismiss**.
-
-The arrival estimate is scheduled arrival plus however late the train is
-running, worked out from the stop list alone — a stop that is overdue puts a
-floor under the delay. It is a lower bound on purpose: claiming a train will
-make up time is a guess, and this is a number someone reads while deciding
-whether to run for a connection.
-
-**Only during your commute.** Set a **Commute window** schedule and the
-activity is sent only while it is on. Leave it empty and there is no time
-gating at all.
-
-This and **Only on commute days** are what tell a day off from a commute, and
-it is worth being clear why location cannot. On a working-from-home morning you
-are at home — which is exactly where you would be if you *were* about to catch
-the train. No radius and no zone can separate those two, because they are the
-same place. A schedule that runs Tuesday to Thursday simply says nothing on a
-Friday.
-
-A schedule is the same every week, though, so a working-from-home Tuesday or a
-holiday still falls inside it. **Only on commute days** takes on/off entities —
-a Workday sensor, or a template binary sensor reading a work-location calendar
-— that must all be `on` for the activity to be sent, the same input the
-disruption blueprint has. It gates the arrival countdown too.
-
-The window's end also resets the dismissed flag, which is what it did before
-it gated anything. If you set a schedule expecting notifications outside it,
-that behaviour changed.
-
-It gates the arrival countdown too, so set it wide enough to cover the
-journey — a window closing at 10:00 ends the countdown of a train arriving at
-10:15. Letting the arrival half ignore the window put a countdown on the Lock
-Screen on a day off, because the integration can see that a train left your
-station (`on_board`) but not whether you were actually on it.
-
-**Using where you are.** Two optional inputs, **Where you are** (a person or
-device tracker) and **Only when you are in one of these** (zones), stop the
-activity being sent when you could not act on it. Set neither and nothing
-changes.
-
-The rule is one line — *are you somewhere this train could still be caught
-from* — and it covers three separate annoyances:
-
-| situation | zones for that automation | result |
-|---|---|---|
-| working from home | evening: your workplace | you are not there, so no evening countdown |
-| already on the train | morning: home, or the station | you have left, so the countdown to the *next* train out stops |
-| still in the city late | evening: your workplace | you are there, so it keeps going |
-
-Zones are the unit because they are how *you* say which places mean "I might
-catch this train" — home, or the office, or a radius around the station wide
-enough to cover getting there. Make the morning zone big enough for that walk,
-or draw a second one around the station itself.
-
-**Or skip the zones.** Leave them empty and set **How far from the station
-still counts** instead — one number, measured from the origin station, whose
-coordinates the integration looks up at setup and publishes on the favourite
-sensor.
-
-Left at 0 it is derived: half the distance from your home location to that
-station, floored at 2. One rule covers both legs, which is why there is no
-separate setting per direction:
-
-| leg | home to station | derived radius | effect |
-|---|---|---|---|
-| outbound | 0.6 | 2 (the floor) | covers home and the walk |
-| return | 17.3 | 8.6 (the halving) | covers the whole city, excludes home |
-
-Halving is the point: it is the largest radius that *cannot* reach home, so the
-return leg silences itself on a day worked from home without anyone choosing a
-number.
-
-The units are whatever your Home Assistant uses — miles on a US install,
-kilometres elsewhere. The number box carries no unit label because a blueprint
-cannot know which one you are on, and the derived default is computed through
-the same function, so it is right either way. Only a number you type has to
-match your instance. (Worth stating because it is not obvious: `distance()`
-returns the instance's configured unit, not always kilometres. A station
-measured at 0.99 km came back from it as 0.61.)
-
-Zones take precedence when set, so they remain the way to say something a
-radius cannot.
-
-Membership in a zone is measured by distance against that zone's own radius
-rather than by comparing a person's state to a zone name — a person entity reports `home`
-for the home zone but the zone's title for every other one, and a device
-tracker reports neither reliably.
-
-**It fails open, everywhere.** No entity, no zones, no coordinates, a zone that
-cannot be measured because it was renamed — all of these show the activity.
-Suppressing on missing data would be invisible: you would never learn that the
-countdown you were waiting for had been silenced, you would just miss the
-train.
-
-Being aboard is deliberately exempt. You are on it, which settles the question,
-and the zones that make sense for waiting are exactly the places you are not
-while riding.
-
-**Trains you would never normally take.** **Follow any train once your
-favourites have gone** falls back to the next departure that actually serves
-your destination, for the evening you stayed late and your usual train left
-hours ago. Off by default, since without zones it means a countdown to *some*
-train all day; it applies only while you are in one of your zones and inside
-the commute window, if you set one.
-
-**Picking the phone.** The **Phone** input is a picker over the `notify`
-entities the companion app creates, e.g. `notify.davids_iphone`. What the
-blueprint actually calls is the older `notify.mobile_app_davids_iphone` action
-for the same device, derived from what you pick.
-
-That indirection is forced, not stylistic. A notify entity's `send_message`
-takes a message and a title and nothing else — there is nowhere to put the
-`data` payload that carries `live_activity`, the tag, or the dismiss action.
-The entity is the thing worth *picking*; the action is the only thing that can
-be *called*. Typing the action name in directly still works, so automations
-built before this became a picker keep running.
-
-One caveat: both names are slugified from the same device name at app
-registration, which is why one is the other with a prefix. Rename the notify
-entity afterwards and the derivation stops resolving, because the action name
-was fixed at registration and does not follow.
-
-**Dismissing it.** Live Activities cannot carry buttons, and iOS does not
-report when you swipe one away, so a plain notification with a **Dismiss**
-button is sent alongside. **Press and hold it, then tap Dismiss** — an action
-on an iOS notification only appears on a long press, and this one is sent at
-`passive` interruption level so it never banners; it goes straight to
-Notification Center. Dismissing ends the activity and stays quiet for the rest
-of the window — without it, a second favourite departing soon after the one you
-actually caught starts counting down at you on the train.
-
-A plain tap opens the dashboard instead, if one is configured. That is the
-whole failure mode this wording exists to prevent: the notification used to say
-"tap to dismiss", so tapping it opened a dashboard and looked like the dismiss
-silently doing nothing.
-
-That needs somewhere to remember you dismissed it, so the blueprint takes an
-`input_boolean` helper. It is reset when the commute schedule ends, or at 3am
-if you are not using one. Leave the input empty to skip the button; the
-activity still appears and still clears after departure.
-
-**Opening something when tapped.** The **Open when tapped** input takes a
-dashboard path, e.g. `/nj-trains/morning`. It is empty by default, and that
-default is deliberate: a blueprint cannot install a dashboard, so setting this
-couples your automation to one you have to build yourself. Left empty, tapping
-just opens Home Assistant wherever it was and everything else works unchanged.
-
-[`dashboards/trains.yaml`](dashboards/trains.yaml) is a ready-made one to copy
-if you want the tap to land somewhere useful — see below.
+[`dashboards/trains.yaml`](dashboards/trains.yaml) is a dashboard that you can
+copy if you want the tap to open a useful page. See below.
 
 ### The departures card
 
-The integration ships a Lovelace card. There is nothing to install for it —
-no HACS entry, no resource to add — because the integration serves it itself,
-which also means it can never be a version out of step with the entities it
-reads. It appears in **Add card** as *NJ Transit departures*.
+The integration includes a Lovelace card. You do not need to install it: there
+is no HACS entry and no resource to add, because the integration serves the
+card itself. For this reason the card is always the same version as the
+entities that it reads. In **Add card**, it is *NJ Transit departures*.
 
 ```yaml
 type: custom:njtransit-departures
 entity: sensor.short_hills_station_to_new_york_penn_station_next_departure
 ```
 
-That is the only setting. Point it at any one of a commute's departure
-sensors and it finds the rest through the device — so renaming an entity does
-not quietly empty it, which is the failure the YAML dashboard below has.
+This is the only setting. Set it to any departure sensor of a commute. The
+card finds the other entities through the device. So if you rename an entity,
+the card does not become empty. The YAML dashboard below has that problem.
 
-It shows the same things the dashboard does: how many minutes until your
-train in the largest type on the page, its track, status and busyness
-underneath, how far away it is and its next stop, then the board behind it.
-Two differences worth knowing about:
+The card shows the same data as the dashboard: the minutes until your train
+in the largest text on the page; below that, the track, status and crowding;
+then how far away the train is and its next stop; then the board. Some
+differences:
 
-- **The countdown counts.** A markdown card only re-renders when an entity
-  changes, so its number was stale for as long as the poll interval. This one
-  recomputes every ten seconds.
-- **Rows open.** Tapping the hero or any row on the board opens that
-  departure's more-info dialog.
-- **The signaled track shows early.** On the [RailData
-  source](#choosing-a-data-source) at New York Penn, the hero says
-  `Track 7 (likely)` and the board row `7?` while the signaling system has
-  the train on a platform the board has not announced. The moment the board
-  posts, the hedge drops and the board's number wins, even if it differs.
+- **The countdown updates.** A markdown card updates only when an entity
+  changes, so its number can be old by up to one poll interval. This card
+  calculates the number again every ten seconds.
+- **You can tap rows.** Tap the main train or any row on the board to open the
+  more-info dialog for that departure.
+- **The signal track shows early.** With the [RailData
+  source](#choosing-a-data-source) at New York Penn, if the signal system
+  shows the train at a platform that the board does not show yet, the main
+  train shows `Track 7 (likely)` and the board row shows `7?`. When the board
+  shows the track, the card removes the "likely" mark and uses the board's
+  number, also if it is different.
 
-**The card is tinted by the worst thing on it** — a wash across the top-left
-corner, green normally, amber for a delay, red for a cancellation or an
-overdue track. This is for reading at arm's length on a platform, where a pill
-is too small to resolve. It follows the train the card is actually showing, so
-a cancellation the card has already routed around does not turn it red; that
-would be crying wolf on every evening something on the board is off.
+**The color of the card shows the worst problem on it.** The top-left corner
+has a color: green when all is normal, amber for a delay, and red for a
+cancellation or an overdue track. You can see this color from a distance on a
+platform, where a small label is too small to read. The color is for the train
+that the card shows. If the card already shows a different train because one
+was cancelled, the card does not turn red. If it did, it would be red almost
+every evening, when something on the board has a problem.
 
-The accent colour is `#00953b`, which is what the board itself sends as the
-Morristown Line's colour. Override it for another line without touching
-anything else:
+The accent color is `#00953b`. This is the color that the board sends for the
+Morristown Line. To use the color of a different line, change only this
+value:
 
 ```yaml
 card_mod:
@@ -719,31 +753,33 @@ card_mod:
     ha-card { --njtransit-accent: #faa634; }
 ```
 
-Everything else derives from your theme's own variables — the pill text is
-mixed with `--primary-text-color`, so one stylesheet stays legible in a light
-theme and a dark one. Those mixes are set from measured contrast rather than
-picked by eye; all of them clear WCAG AA in both.
+All other colors come from your theme's variables. The label text is mixed
+with `--primary-text-color`, so one stylesheet is easy to read in a light
+theme and in a dark theme. The mix values come from contrast measurements, and
+all of them pass WCAG AA in both themes.
 
 ### The Trains dashboard
 
-An example phone-shaped dashboard, predating the card and kept because it
-needs no custom element and is easy to cut apart. Built to be read one-handed
-on a platform rather than to be comprehensive:
+This is an example dashboard for a phone. It is older than the card. We keep
+it because it needs no custom card and it is easy to change. It is made to
+read with one hand on a platform, and it does not show everything:
 
-- why your commute is broken, at the top, and nothing at all when it is not
-- how many minutes until your train, in the largest type on the page
-- its track, status and busyness underneath
-- how far away it currently is, and its next stop
+- at the top, why your commute has a problem, and nothing when there is no
+  problem
+- the minutes until your train, in the largest text on the page
+- below that, its track, status and crowding
+- how far away the train is now, and its next stop
 - the next three departures
-- service notices, only when there are any, led by whether one names a train
-  you might actually be on
+- service notices, only when there are some, with notices that name a train
+  that you could be on shown first
 
-It opens on the right commute for the time of day. The first tab, **Now**, shows
-the morning commute from 03:00 to 12:00 and the evening one the rest of the
-time; **Morning** and **Evening** are still there as tabs for looking the other
-way, and for the Live Activity to link to. Home Assistant has no way to select
-a tab by the clock, so this is a [time condition][visibility] on each section
-of one view. The same works with the [departures card](#the-departures-card):
+It opens on the correct commute for the time of day. The first tab, **Now**,
+shows the morning commute from 03:00 to 12:00, and the evening commute at
+other times. The **Morning** and **Evening** tabs are also there, so you can
+see the other direction, and so the Live Activity can link to them. Home
+Assistant cannot select a tab by the time of day, so each section of one view
+has a [time condition][visibility]. You can do the same with the
+[departures card](#the-departures-card):
 
 ```yaml
 # The first view of the dashboard.
@@ -770,42 +806,45 @@ of one view. The same works with the [departures card](#the-departures-card):
           entity: sensor.new_york_penn_station_to_short_hills_station_next_departure
 ```
 
-Two things it does that a list of entities would not. It falls back to the next
-departure when your favourite is not on the board, so it is worth opening at
-any hour rather than being a wall of apology for the twenty hours a day you are
-not commuting. And it reports a missing track as *overdue* inside six minutes,
-rather than as "not yet" — New York Penn posts tracks a median of 8.8 minutes
-out with an interquartile range of 1.9 minutes, so a track that has not
-appeared by then is a deviation from a schedule, not a wait. It only says so
-when other trains on the board have their tracks, which is the same test the
-`track_overdue` event uses.
+The dashboard does two things that a list of entities does not do. First,
+when your favorite train is not on the board, it shows the next departure. So
+it is useful at all hours, not only during the few hours a day when you
+commute. Second, if a train leaves in six minutes or less and has no track, the
+dashboard shows the track as *overdue*, not "not yet". New York Penn shows
+tracks a median of 8.8 minutes before departure, and the middle half of the
+values are inside a range of 1.9 minutes. So a track that is not shown by then
+is late, not normal. The dashboard shows "overdue" only when other trains on
+the board have their tracks. The `track_overdue` event uses the same test.
 
-It is an example rather than something the integration installs, because
-dashboards are personal and because the entity ids are specific to your
-commute. Copy it into a new dashboard's raw configuration editor, change the
-prefix on the first line of each card, and point the blueprint's **Open when
-tapped** at it. Instructions are in the file's header.
+The dashboard is an example, and the integration does not install it. People
+want different dashboards, and the entity IDs are different for each commute.
+Copy it into the raw configuration editor of a new dashboard, change the
+prefix on the first line of each card, and set the blueprint's **Open when
+tapped** input to it. The file's header has the instructions.
 
-Uses [card-mod][card-mod] for the type sizing and the status pills. Without it
-every card still renders, just as undifferentiated body text.
+The dashboard uses [card-mod][card-mod] for the text sizes and the colored
+status labels. Without card-mod, all cards still show, but all text looks the
+same.
 
-Note the selector form: card-mod styles reach a markdown card's contents only
-through `ha-markdown $:`, because `ha-markdown` is a Lit element and its
-rendered HTML sits inside its shadow root. The plain `style: |` string form
-styles the card, not the markdown in it, which fails silently.
+Note the selector form. card-mod styles can change the contents of a markdown
+card only through `ha-markdown $:`. This is because `ha-markdown` is a Lit
+element, and its HTML is inside its shadow root. The simple `style: |` form
+changes the card, not the markdown in it, and it gives no error when it does
+not work.
 
-Since a markdown card cannot carry class names, pill colour is chosen by how
-the markdown nests around the backticks -- plain `` `code` `` for the neutral
-fact, `**`bold`**` for red, `~~`struck`~~` for amber, `*`italic`*` for a muted
-outline. The strikethrough is undone in CSS; it is a selector, not a
-decoration.
+A markdown card cannot have class names. So the color of a label comes from
+the markdown around the backticks: plain `` `code` `` for a normal value,
+`**`bold`**` for red, `~~`struck`~~` for amber, and `*`italic`*` for a gray
+outline. The CSS removes the line through the struck text. The strikethrough
+only selects the color; it does not show.
 
 ### Or write it yourself
 
 Trigger on the `reasons` **attribute**, not on the sensor turning on. If a
-second train fails during an ongoing disruption the sensor is already `on`, and
-a state trigger stays silent. Diffing the attribute also means a problem
-clearing does not notify, since the list only shrinks.
+second train has a problem while there is already a disruption, the sensor is
+already `on`, so a state trigger does not fire. When you compare the attribute
+values, you also get no notification when a problem ends, because the list
+only gets shorter.
 
 ```yaml
 - alias: NJ Transit - commute disruption alert
@@ -824,8 +863,9 @@ clearing does not notify, since the list only shrinks.
           if trigger.to_state is not none else []) or [] }}
     fresh: "{{ current | reject('in', previous) | list }}"
   conditions:
-    # from_state is None on restart and on a manual run, where "new" is
-    # meaningless. Without this, restarting mid-disruption re-alerts.
+    # from_state is None after a restart and when you run the automation
+    # manually. In these cases there is no "new" problem. Without this
+    # condition, a restart during a disruption sends the alert again.
     - condition: template
       value_template: >-
         {{ trigger is defined and trigger.from_state is not none
@@ -840,9 +880,9 @@ clearing does not notify, since the list only shrinks.
         message: "{{ fresh | join('\n') }}"
 ```
 
-To alert on delays as small as five minutes, lower the **delay before
-disrupted** option rather than changing this automation — `reasons` is
-generated from it.
+To get alerts for delays of five minutes, change the **delay before
+disrupted** option. Do not change this automation, because the integration
+uses that option to make `reasons`.
 
 ### Announce the next train when you ask
 
@@ -866,77 +906,83 @@ generated from it.
 
 ## Dashboard notes
 
-For a ready-made phone dashboard, see
-[The Trains dashboard](#the-trains-dashboard) — the rest of this section is for
-building your own.
+For a phone dashboard that is ready to use, see
+[The Trains dashboard](#the-trains-dashboard). The rest of this section is
+for people who make their own dashboard.
 
-The departure sensors are timestamps, so Home Assistant's native entity rows
-render them as live relative time ("in 6 minutes") that ticks on its own clock.
+The departure sensors are timestamps. Home Assistant's standard entity rows
+show them as relative time ("in 6 minutes"), and they update this on their own
+clock.
 
-If you build a table instead, compute minutes-until from the state — but note
-it refreshes when an entity changes, not on a clock, so it updates roughly
-every poll interval rather than every minute.
+If you make a table, calculate the minutes from the state. But note that the
+table updates when an entity changes, not on a clock. So it updates at about
+each poll interval, not each minute.
 
-Display `status_text` rather than deriving your own from `status` and
-`delay_minutes`; that is what it is for.
+Show `status_text`. Do not make your own text from `status` and
+`delay_minutes`; `status_text` does this for you.
 
 ## Reliability
 
-The default endpoint is private and undocumented, so this integration is built
-defensively:
+The default endpoint is private and not documented, so the integration is
+built to be careful:
 
-- GraphQL field selections are **pinned**, not broad. Requesting a field the
-  server cannot populate nulls the *entire* response, not just that field.
-- Unknown status values degrade to `unknown` rather than raising. The
-  vocabulary is undocumented and assumed incomplete.
-- Times are bare wall-clock strings with no date and no zone; everything is
-  resolved in `America/New_York` with explicit midnight-rollover handling.
-- The test suite runs against **recorded real-world payloads**, including a
-  live disruption, so upstream drift surfaces as a test failure rather than a
-  broken install.
+- Each GraphQL request asks for a **fixed list** of fields, not for all
+  fields. If a request asks for a field that the server cannot fill, the
+  *whole* response is empty, not only that field.
+- If the integration gets a status value that it does not know, it uses
+  `unknown` and does not raise an error. The list of values is not documented,
+  and we assume that it is not complete.
+- Times are clock times as text, with no date and no time zone. The
+  integration reads all times as `America/New_York`, and it has code for
+  trips that go past midnight.
+- The tests use **recorded real responses**, including a live disruption. If
+  NJ Transit changes its data, a test fails. Your installation does not stop
+  working without warning.
 
-That reduces the blast radius. It does not eliminate it. If NJ Transit changes
-the endpoint, this will need updating — or switch the commute to the
-[RailData source](#choosing-a-data-source), which NJ Transit documents and
-supports.
+These steps make problems less likely, but they cannot prevent all of them.
+If NJ Transit changes the endpoint, this integration will need an update. Or
+you can change the commute to the [RailData source](#choosing-a-data-source),
+which NJ Transit documents and supports.
 
 ## Troubleshooting
 
-**Everything is `unavailable` after a config change.** Options changes reload
-the entry. Give it a few seconds.
+**All entities are `unavailable` after I changed the configuration.** When you
+change options, the entry reloads. Wait a few seconds.
 
-**A train appears that is headed somewhere else.** Check the trip planner
-before assuming it is a bug — a Hoboken-headsigned train can reach Penn Station
-via Newark Broad Street ahead of the direct one. Only direct trains are shown
-by default, so this should be rare.
+**A train shows that goes to a different place.** Check the trip planner
+before you report a bug. A train marked "Hoboken" can get to Penn Station
+through Newark Broad Street before the direct train. By default the
+integration shows only direct trains, so this should not happen often.
 
-**A departure shows no status.** `status_raw` is empty and `delay_minutes` is
-`null` until the board has realtime data, which is normal beyond about an hour
-out.
+**A departure has no status.** `status_raw` is empty and `delay_minutes` is
+`null` until the board has live data. This is normal for trains more than
+about an hour away.
 
-**The calendar shows a train that was cancelled.** The calendar is the
-timetable. Cancellations are folded in only for departures on the live board.
+**The calendar shows a cancelled train.** The calendar is the timetable. It
+shows cancellations only for departures that are on the live board.
 
-**RailData says the sign-in limit is used up.** Ten token requests a day, and
-the integration normally spends one. Repeated reconfiguring or restarting with
-a broken token store can use them; wait until midnight Eastern.
+**RailData says that there are no more sign-ins today.** You can make ten
+token requests a day, and the integration usually uses one. If you
+reconfigure or restart many times, or if the stored token is broken, the
+integration can use them all. Wait until midnight Eastern time.
 
-**Something else.** Download diagnostics from the integration's device page —
+**Other problems.** Download diagnostics from the integration's device page:
 Settings → Devices & Services → NJ Transit → the device → ⋮ → **Download
-diagnostics**. It names the data source and never includes credentials.
+diagnostics**. The diagnostics show the data source and never include
+credentials.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). If you're working on this with an AI
-agent, [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md) carry the context that
-isn't obvious from the code — the API's traps in particular.
+See [CONTRIBUTING.md](CONTRIBUTING.md). If you use an AI agent to work on this
+project, [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md) give information that
+the code does not show, mainly the problems that the API can cause.
 
 ## Disclaimer
 
-Not affiliated with, endorsed by, or supported by NJ Transit. Train and
-schedule data belongs to NJ Transit. The NJ Transit logo is a trademark of NJ
-Transit, used here only to identify the service, and is not covered by this
-repository's license.
+This project is not affiliated with, endorsed by, or supported by NJ Transit.
+The train and schedule data belongs to NJ Transit. The NJ Transit logo is a
+trademark of NJ Transit. This project uses it only to identify the service,
+and this repository's license does not cover it.
 
 [hacs]: https://github.com/hacs/integration
 [hacs-shield]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg

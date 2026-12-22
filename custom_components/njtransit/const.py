@@ -7,9 +7,10 @@ from typing import Final
 
 DOMAIN: Final = "njtransit"
 
-# Config entry schema version. Bumped for the RailData-account split: a
-# commute entry that used to carry its own username/password now references
-# an account entry instead. See `async_migrate_entry` in `__init__.py`.
+# Config entry schema version. We increased it when the RailData account
+# became a separate entry. Before, a commute entry held its own username and
+# password. Now it refers to an account entry. See `async_migrate_entry` in
+# `__init__.py`.
 CONFIG_ENTRY_VERSION: Final = 2
 
 CONF_ORIGIN: Final = "origin"
@@ -17,28 +18,28 @@ CONF_ORIGIN_ID: Final = "origin_id"
 CONF_DESTINATION: Final = "destination"
 CONF_DESTINATION_ID: Final = "destination_id"
 
-# Which kind of config entry this is. Every entry from before this field
-# existed is a commute, which is why commute entries do not bother setting
-# it -- only the account kind needs to be told apart.
+# The type of config entry. All entries from before this field existed are
+# commutes. So commute entries do not set it; only account entries set it.
 CONF_ENTRY_TYPE: Final = "entry_type"
 ENTRY_TYPE_ACCOUNT: Final = "account"
-"""A RailData account: username, password, and the shared client/token/
-schedule store every commute referencing it polls through. No entities of
-its own."""
+"""A RailData account: the username, the password, and the shared client,
+token and schedule store. All commutes that refer to the account poll through
+it. An account entry has no entities."""
 
-# A commute entry on the RailData source stores the account entry's ID here
-# instead of its own credentials.
+# A commute entry on the RailData source stores the ID of its account entry
+# here. It does not store its own credentials.
 CONF_ACCOUNT: Final = "account"
 
-# Which API answers. Stored in the entry's data rather than its options
-# because changing it changes the client every coordinator is built on,
-# which is a reload, not a live tweak.
+# The API that gives the data. It is in the entry's data and not in its
+# options, because a change replaces the client of all coordinators. That
+# needs a reload; it cannot change while the entry runs.
 CONF_SOURCE: Final = "source"
 SOURCE_WEBSITE: Final = "website"
-"""The private GraphQL endpoint behind njtransit.com. No account needed."""
+"""The private GraphQL endpoint that njtransit.com uses. It needs no
+account."""
 SOURCE_RAILDATA: Final = "raildata"
-"""NJ Transit's documented RailData API. Needs a developer account, and in
-return gives the signaling system's track before the board posts it."""
+"""NJ Transit's documented RailData API. It needs a developer account. It
+gives the track from the signal system before the board shows it."""
 DEFAULT_SOURCE: Final = SOURCE_WEBSITE
 
 CONF_DEPARTURE_INTERVAL: Final = "departure_interval"
@@ -56,15 +57,16 @@ DEFAULT_LOOKAHEAD: Final = 90
 
 MAX_DEPARTURE_COUNT: Final = 10
 
-# Every response carries a `maxAge: 30` cache hint, so 30s is the cadence the
-# vendor's own CDN is configured for. Polling faster gains nothing and is
-# rude.
+# Each response has a `maxAge: 30` cache value, so NJ Transit's own CDN
+# keeps each response for 30 s. A shorter poll interval gets no new data and
+# puts unnecessary load on their servers.
 MIN_INTERVAL: Final = 30
 
 STATIC_INTERVAL: Final = timedelta(hours=24)
 ROUTE_INTERVAL: Final = timedelta(hours=24)
 
-# Storage key for what the RailData client must not fetch twice: its token
-# (ten a day) and each station's schedule (five a day). One file per account.
+# Storage key for the data that the RailData client must not get two times:
+# its token (ten a day) and the schedule of each station (five a day). There
+# is one file for each account.
 RAILDATA_STORAGE_KEY: Final = f"{DOMAIN}.raildata"
 RAILDATA_STORAGE_VERSION: Final = 1

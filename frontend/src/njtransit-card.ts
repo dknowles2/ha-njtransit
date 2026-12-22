@@ -1,7 +1,7 @@
 import "./departures-card.js";
 
-// What the "Add card" dialog shows. Without this the card exists but can only
-// be added by typing `custom:njtransit-departures` into the YAML editor.
+// What the "Add card" dialog shows. Without this, you can only add the card
+// if you type `custom:njtransit-departures` in the YAML editor.
 interface CustomCardEntry {
   type: string;
   name: string;
@@ -27,8 +27,8 @@ window.customCards.push({
   documentationURL: "https://github.com/dknowles2/ha-njtransit",
 });
 
-// The integration loads this file on every page, so it says so once. A card
-// that appears with no explanation of where it came from is worse than a
-// line in the console.
+// The integration loads this file on each page, so it writes this one time.
+// A card that appears with no information about where it came from is worse
+// than a line in the console.
 // eslint-disable-next-line no-console
 console.info("%c NJ TRANSIT %c card loaded ", "font-weight:700", "");

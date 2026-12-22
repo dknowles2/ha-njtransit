@@ -1,7 +1,7 @@
 """Client for NJ Transit's private GraphQL endpoint.
 
-This subpackage must not import ``homeassistant``. It is bundled rather than
-published to PyPI, and keeping it free of Home Assistant makes a later
-extraction a move rather than a rewrite. ``tests/test_layering.py`` enforces
-the boundary.
+This subpackage must not import ``homeassistant``. It is part of this
+repository and is not published to PyPI. Because it does not use Home
+Assistant, we can later move it to a separate package without a rewrite.
+``tests/test_layering.py`` checks this rule.
 """

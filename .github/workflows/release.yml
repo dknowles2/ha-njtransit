@@ -4,9 +4,9 @@ name: Release
   release:
     types:
       - published
-  # A failed upload leaves a published release with no asset, which is a
-  # broken install for everyone. This makes that recoverable without deleting
-  # and re-cutting the release.
+  # If an upload fails, the release stays published with no file, and nobody
+  # can install it. With this, you can fix that, and you do not have to
+  # delete the release and make it again.
   workflow_dispatch:
     inputs:
       tag:
@@ -29,10 +29,10 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag }}
 
-      # manifest.json ships a placeholder rather than a real version, so
-      # nothing has to be bumped by hand before tagging. The placeholder is
-      # deliberately not a plausible version -- substituting "0.0.0" would
-      # silently no-op if someone ever set a real one.
+      # manifest.json has a placeholder, not a real version, so nobody must
+      # change the version by hand before a tag. The placeholder is not a
+      # possible version, on purpose. With "0.0.0", if someone set a real
+      # version, this step would do nothing and give no error.
       - name: Stamp the release version into the manifest
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -75,22 +75,22 @@ jobs:
       - name: Build the release zip
         run: |
           cd custom_components/njtransit
-          # HACS extracts the archive straight into the integration directory,
-          # so manifest.json has to sit at the zip root -- not under a
+          # HACS extracts the archive directly into the integration directory,
+          # so manifest.json must be at the root of the zip, not under a
           # custom_components/njtransit/ prefix.
           zip -r njtransit.zip . -x '*__pycache__*' '*.pyc'
 
       - name: Verify the archive HACS will download
         run: |
           cd custom_components/njtransit
-          # hacs.json promises this exact filename; a mismatch is a silent
-          # install failure for every user rather than a build failure here.
+          # hacs.json gives this exact filename. If they are different, the
+          # installation fails for all users with no error, and this build
+          # does not fail.
           test "$(python3 -c "import json;print(json.load(open('../../hacs.json'))['filename'])")" = njtransit.zip
 
           unzip -l njtransit.zip
-          # The card bundle is committed rather than built here, so the only
-          # thing standing between a stale checkout and a release with no
-          # card is this line.
+          # The card bundle is committed, not built here. So only this line
+          # stops a release with no card from an old checkout.
           for required in manifest.json __init__.py brand/icon.png translations/en.json frontend/njtransit-card.js; do
             unzip -l njtransit.zip | grep -q " $required\$" || {
               echo "::error::njtransit.zip is missing $required"
@@ -103,15 +103,15 @@ jobs:
           fi
           echo "archive looks right"
 
-      # Uploaded with the gh CLI rather than a third-party action. The
-      # previous action targets Node 20, gets force-run on Node 24, and failed
-      # with "Request body length does not match content-length header" --
-      # leaving 2026.8.0 published with no asset at all. gh ships on the
-      # runner and has no such runtime mismatch.
+      # Upload with the gh CLI, not with a third-party action. The old action
+      # was made for Node 20, the runner forced it to run on Node 24, and it
+      # failed with "Request body length does not match content-length
+      # header". So 2026.8.0 was published with no file. gh is installed on
+      # the runner and does not have this problem.
       #
-      # --clobber makes a retry idempotent, which matters because the only way
-      # to recover a failed upload is to run this again against a release that
-      # already exists.
+      # --clobber lets you run the upload again with the same result. This is
+      # important, because the only way to fix a failed upload is to run this
+      # again for a release that already exists.
       - name: Attach the zip to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,8 +120,8 @@ jobs:
           gh release upload "$TAG" \
             custom_components/njtransit/njtransit.zip --clobber
 
-      # The asset is the entire point of this workflow, and its absence is
-      # invisible until a user tries to install. Confirm it landed.
+      # This workflow exists to attach the file, and nobody sees that it is
+      # missing until a user tries to install. Check that it is attached.
       - name: Confirm the asset is attached
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

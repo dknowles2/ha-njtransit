@@ -1,9 +1,9 @@
-"""Rewriting the integration's store in the change-log shape.
+"""Write the integration's store in the change-log format.
 
-The store is a rolling window and this is the durable copy of it, so the one
-property that matters is that nothing is lost or invented on the way through:
-every row becomes a record, every track survives, and a gap in what the store
-knew stays a gap rather than being papered over with a plausible timestamp.
+The store keeps only a window, and this file is the copy that stays. So the
+important rule is that nothing is lost and nothing is added: each row becomes a
+record, each track stays, and data that the store did not have stays missing.
+The script does not fill it with a time that seems correct.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ TZ = ZoneInfo("America/New_York")
 
 
 def store(*rows: dict) -> dict:
-    """Return a store holding one day at Penn with these rows."""
+    """Return a store with one day at Penn with these rows."""
     return {
         "version": 1,
         "data": {"days": {"New York Penn Station|2026-08-20": list(rows)}},
@@ -29,10 +29,10 @@ def store(*rows: dict) -> dict:
 
 
 def test_the_departure_lands_on_the_right_instant() -> None:
-    """A bare "HH:MM" plus the day key, read as station-local time.
+    """Read "HH:MM" and the day key as the local time at the station.
 
-    Local rather than UTC because that is what the board shows and what the
-    collector's `departure_time` means, so the two files key identically.
+    Local time, not UTC, because the board shows local time and the
+    collector's `departure_time` uses it. So both files use the same keys.
     """
     from datetime import date
 
@@ -42,7 +42,7 @@ def test_the_departure_lands_on_the_right_instant() -> None:
 
 
 def test_a_posted_track_becomes_a_confirmed_change_at_posting_time() -> None:
-    """The one instant the store can vouch for is when the track went up."""
+    """The only time that the store knows is when the track appeared."""
     row = {
         "train_id": 6613,
         "scheduled": "18:30",
@@ -61,8 +61,8 @@ def test_a_posted_track_becomes_a_confirmed_change_at_posting_time() -> None:
 
 
 def test_a_train_that_never_got_a_track_is_not_given_one() -> None:
-    """No track, no `confirmed`, and the record sits at departure -- the last
-    moment the row was certainly on the board -- rather than at a guess."""
+    """No track, no `confirmed`, and the record has the departure time (the
+    last time when the row was surely on the board), not a guess."""
     row = {
         "train_id": 6613,
         "scheduled": "18:30",
@@ -81,8 +81,8 @@ def test_a_train_that_never_got_a_track_is_not_given_one() -> None:
 def test_a_reassignment_rides_along_rather_than_becoming_an_event() -> None:
     """The store knows the first track but not when it changed.
 
-    A second event would need a timestamp the store never had. Carrying the
-    field keeps the fact without inventing the time.
+    A second event would need a time that the store never had. The extra
+    field keeps the fact, and no time is made up.
     """
     row = {
         "train_id": 6613,
@@ -101,7 +101,7 @@ def test_a_reassignment_rides_along_rather_than_becoming_an_event() -> None:
 
 
 def test_nothing_is_dropped() -> None:
-    """One change and one poll per row, however many rows."""
+    """One change and one poll for each row, for any number of rows."""
     rows = [
         {
             "train_id": n,

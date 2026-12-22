@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Generate the brand icons under custom_components/njtransit/brand/.
 
-Home Assistant serves local brand images for custom integrations straight from
-that directory, so no pull request against home-assistant/brands is needed.
+Home Assistant serves the brand images of a custom integration directly from
+that directory. So we do not need a pull request to home-assistant/brands.
 
-The artwork is NJ Transit's official "NJ" mark, rendered from
-`njtransit_mark.svg`, an unmodified copy of the one in njtransit.com's own page
-header (/figma-assets/header/logo-top.svg). It is their trademark, used here
-only to identify the service; the README carries the disclaimer.
+The image is NJ Transit's official "NJ" logo, drawn from
+`njtransit_mark.svg`. That file is an unchanged copy of the logo in the page
+header of njtransit.com (/figma-assets/header/logo-top.svg). It is their
+trademark. We use it only to identify the service. The README has the
+disclaimer.
 
-Run after changing anything here; the PNGs are committed:
+Run this after you change something here. The PNG files are committed:
 
     uv run python scripts/generate_brand.py
 """
@@ -25,18 +26,18 @@ from PIL import Image, ImageDraw
 MARK = Path(__file__).parent / "njtransit_mark.svg"
 BRAND_DIR = Path(__file__).parent.parent / "custom_components" / "njtransit" / "brand"
 
-# Everything is drawn at 4x and downsampled, which is cheaper than antialiasing
-# by hand and gives clean curves at both output sizes.
+# We draw at 4x size and then make the image smaller. This is easier than
+# antialiasing by hand, and gives smooth curves at both output sizes.
 CANVAS = 2048
 SIZES = (512, 256)
 
-# NJ Transit's own two treatments: navy, sampled from njtransit.com's favicon,
-# and reversed to white for dark backgrounds.
+# NJ Transit's two versions of the logo: navy (the color of njtransit.com's
+# favicon), and white for dark backgrounds.
 LIGHT_THEME_MARK = (26, 43, 87, 255)
 DARK_THEME_MARK = (255, 255, 255, 255)
 ERASE = (0, 0, 0, 0)
 
-# Straight segments per Bezier curve. Plenty at 4x before downsampling.
+# Straight segments for each Bezier curve. This is more than enough at 4x.
 CURVE_STEPS = 64
 
 Point = tuple[float, float]
@@ -45,8 +46,9 @@ Point = tuple[float, float]
 def flatten_path(data: str) -> list[Point]:
     """Turn one closed SVG path into polygon points.
 
-    Handles only what the mark uses -- absolute M, L, H, V, C and Z with a
-    single subpath -- and raises on anything else rather than misdrawing it.
+    This reads only what the logo uses: absolute M, L, H, V, C and Z, with
+    one subpath. For all other commands it raises an error, so that it never
+    draws the logo incorrectly.
     """
     points: list[Point] = []
     for command, arguments in re.findall(r"([A-DF-Za-df-z])([^A-DF-Za-df-z]*)", data):
@@ -84,7 +86,7 @@ def flatten_path(data: str) -> list[Point]:
 
 
 def draw_mark(color: tuple[int, int, int, int]) -> Image.Image:
-    """Return the NJ Transit mark in one colour on a transparent field."""
+    """Return the NJ Transit logo in one color on a transparent background."""
     root = ElementTree.parse(MARK).getroot()
     _, _, width, height = (float(value) for value in root.attrib["viewBox"].split())
     scale = CANVAS / max(width, height)
@@ -98,12 +100,12 @@ def draw_mark(color: tuple[int, int, int, int]) -> Image.Image:
 
 
 def trim_to_square(image: Image.Image, margin: float = 0.02) -> Image.Image:
-    """Crop to the glyph and re-centre it on a square field.
+    """Crop to the logo and put it in the center of a square background.
 
-    The brands guidelines ask for images trimmed to minimize empty space, and
-    drawing to fixed coordinates leaves more padding than intended. Cropping
-    to the alpha bounding box makes the glyph fill the frame regardless of how
-    the drawing code changes.
+    The brands guidelines ask for images with as little empty space as
+    possible. Drawing at fixed coordinates gives more empty space than we
+    want. When we crop to the bounding box of the alpha channel, the logo
+    fills the image, also if the drawing code changes.
     """
     bbox = image.getbbox()
     if bbox is None:
@@ -120,7 +122,7 @@ def trim_to_square(image: Image.Image, margin: float = 0.02) -> Image.Image:
 
 
 def write(image: Image.Image, name: str) -> None:
-    """Downsample and write one icon at both supported sizes."""
+    """Make one icon smaller and write it at the two supported sizes."""
     image = trim_to_square(image)
     for size in SIZES:
         suffix = "@2x" if size == 512 else ""
@@ -131,7 +133,7 @@ def write(image: Image.Image, name: str) -> None:
 
 
 def main() -> None:
-    """Generate every brand image."""
+    """Make all the brand images."""
     BRAND_DIR.mkdir(parents=True, exist_ok=True)
     print("Writing brand images:")
     write(draw_mark(LIGHT_THEME_MARK), "icon")

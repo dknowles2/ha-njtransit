@@ -36,7 +36,7 @@ from .conftest import (
     load_raildata_fixture,
 )
 
-# When the fixtures were recorded, so "today" lines up with the schedule.
+# When the fixtures were recorded, so that "today" agrees with the schedule.
 RECORDED_AT = datetime(2026, 9, 14, 21, 27, tzinfo=TZ)
 
 ClientFactory = Callable[..., RailDataClient]
@@ -44,7 +44,7 @@ ClientFactory = Callable[..., RailDataClient]
 
 @pytest.fixture(name="client_for")
 async def client_for_fixture() -> AsyncIterator[ClientFactory]:
-    """Return a factory for clients backed by a mocked session."""
+    """Return a factory that makes clients with a mock session."""
     sessions = []
 
     def build(mocker: AiohttpClientMocker, **kwargs: Any) -> RailDataClient:
@@ -60,7 +60,7 @@ async def client_for_fixture() -> AsyncIterator[ClientFactory]:
 
 @pytest.fixture(autouse=True)
 def frozen_clock() -> Generator[None]:
-    """Pin `now_local` to the recording, so the schedule is "today"."""
+    """Set `now_local` to the recording time, so that the schedule is "today"."""
     with patch(
         "custom_components.njtransit.api.raildata.now_local",
         return_value=RECORDED_AT,
@@ -69,12 +69,12 @@ def frozen_clock() -> Generator[None]:
 
 
 def token_requests(called: list[dict[str, Any]]) -> int:
-    """Count how many times the credentials were exchanged."""
+    """Count how many times the client signed in."""
     return sum(1 for call in called if call["method"] == "getToken")
 
 
 class TestTokens:
-    """Ten a day, so every one of them has to count."""
+    """Ten a day, so the client must not waste one."""
 
     async def test_one_token_serves_every_call(self, client_for: ClientFactory) -> None:
         mocker = AiohttpClientMocker()
@@ -107,7 +107,7 @@ class TestTokens:
     async def test_a_stored_token_is_reused_across_restarts(
         self, client_for: ClientFactory
     ) -> None:
-        """The whole reason the store exists."""
+        """This is why the store exists."""
         mocker = AiohttpClientMocker()
         called = install_raildata_mock(mocker)
         store = MemoryStore()
@@ -117,7 +117,7 @@ class TestTokens:
         assert store.data is not None
         assert store.data["token"]["value"] == TEST_TOKEN
 
-        # A "restart": a fresh client over the same store.
+        # A "restart": a new client with the same store.
         await client_for(mocker, store=store).stations()
         assert token_requests(called) == 1
 
@@ -136,14 +136,14 @@ class TestTokens:
         assert token_requests(called) == 1
         assert store.data is not None
         assert store.data["token"]["value"] == TEST_TOKEN
-        # Replaced *before* being tried, not after the API rejected it: a
-        # day-old token spent on a request is a request wasted.
+        # Replaced *before* it is used, not after the API rejects it: a request
+        # with a token that is one day old is a wasted request.
         assert not any(call.get("token") == "old-token" for call in called)
 
     async def test_a_rejected_token_is_replaced_once(
         self, client_for: ClientFactory
     ) -> None:
-        """The API said invalid; get a new one and retry, but only once."""
+        """The API said invalid. Get a new token and try again, but only one time."""
         mocker = AiohttpClientMocker()
         called = install_raildata_mock(mocker)
         issued = RECORDED_AT - timedelta(hours=1)
@@ -155,7 +155,7 @@ class TestTokens:
 
         assert stations
         assert token_requests(called) == 1
-        # The first attempt carried the revoked token, the retry the new one.
+        # The first attempt used the revoked token, and the retry used the new one.
         attempts = [c for c in called if c["method"] == "getStationList"]
         assert [c["token"] for c in attempts] == ["revoked", TEST_TOKEN]
 
@@ -236,7 +236,7 @@ class TestTokens:
     async def test_garbage_in_the_store_is_ignored(
         self, client_for: ClientFactory
     ) -> None:
-        """A hand-edited or half-written file must not wedge the client."""
+        """A file that was edited by hand or not fully written must not stop the client."""
         mocker = AiohttpClientMocker()
         called = install_raildata_mock(mocker)
         store = MemoryStore(
@@ -265,7 +265,7 @@ class TestTokens:
 
 
 class TestTransport:
-    """Error translation on the shared request path."""
+    """How the shared request path changes errors."""
 
     async def test_unreachable_is_a_connection_error(
         self, client_for: ClientFactory
@@ -344,7 +344,7 @@ class TestTransport:
 
 
 class TestStationNames:
-    """Titles from either API, or a bare code, all resolve to the code."""
+    """Titles from each API, or only a code, all give the code."""
 
     @pytest.mark.parametrize(
         "station",
@@ -353,7 +353,7 @@ class TestStationNames:
             "rt",
             "Short Hills",
             "short hills",
-            # The website's spelling, which a pre-existing entry carries.
+            # The website's name, which an older entry has.
             "Short Hills Station",
         ],
     )
@@ -402,7 +402,7 @@ class TestStationNames:
 
 
 class TestSignal:
-    """The one thing this source has that the website does not."""
+    """The only thing that this source has and the website does not."""
 
     async def test_a_penn_departure_gets_its_signaled_track(
         self, client_for: ClientFactory
@@ -416,7 +416,7 @@ class TestSignal:
         assert by_id["3889"].track == "3"
         assert by_id["3889"].signaled_track == "3"
         assert by_id["3889"].track_source == "board"
-        # Everything else on the board was not on a platform yet.
+        # All other trains on the board were not on a platform yet.
         assert all(
             d.signaled_track is None for d in board.departures if d.train_id != "3889"
         )
@@ -457,8 +457,9 @@ class TestSignal:
     async def test_a_sighting_is_remembered_while_the_train_stands_still(
         self, client_for: ClientFactory
     ) -> None:
-        """The feed lists trains that moved in the last five minutes. A set
-        waiting on its platform drops out of it; the platform must not."""
+        """The feed lists trains that moved in the last five minutes. A train
+        that waits on its platform goes out of the feed. Its platform must
+        stay."""
         mocker = AiohttpClientMocker()
         install_raildata_mock(mocker)
         client = client_for(mocker)
@@ -474,7 +475,7 @@ class TestSignal:
     async def test_a_train_seen_off_the_platform_is_forgotten(
         self, client_for: ClientFactory
     ) -> None:
-        """Seen elsewhere is not the same as not seen: it moved."""
+        """Seen in a different place is not the same as not seen: it moved."""
         mocker = AiohttpClientMocker()
         install_raildata_mock(mocker)
         client = client_for(mocker)
@@ -521,8 +522,8 @@ class TestSignal:
     async def test_memory_is_dropped_once_the_train_leaves_the_board(
         self, client_for: ClientFactory
     ) -> None:
-        """Bounded by the board, so a day of departures does not accumulate,
-        and a later run under the same number starts clean."""
+        """The board sets the limit, so data from a day of departures is not
+        kept, and a later run with the same number starts with no data."""
         mocker = AiohttpClientMocker()
         install_raildata_mock(mocker)
         client = client_for(mocker)
@@ -540,7 +541,7 @@ class TestSignal:
         )
         await client.departures("NY")
 
-        # Back on the board, unseen by the feed: nothing is remembered.
+        # On the board again, not in the feed: nothing is kept.
         mocker.clear_requests()
         install_raildata_mock(mocker, {"getVehicleData": _vehicles_without("3889")})
         again = await client.departures("NY")
@@ -550,7 +551,7 @@ class TestSignal:
     async def test_the_signaling_feed_is_not_read_elsewhere(
         self, client_for: ClientFactory
     ) -> None:
-        """Short Hills has no decoder, so the call would be wasted."""
+        """Short Hills has no decoder, so the call would be a waste."""
         mocker = AiohttpClientMocker()
         called = install_raildata_mock(mocker)
         await client_for(mocker).departures("RT")
@@ -603,7 +604,7 @@ class TestReference:
 
 
 class TestSchedules:
-    """Five a day, so each station-day is fetched once and kept."""
+    """Five a day, so the client gets each station-day one time and keeps it."""
 
     async def test_joins_the_two_stations(self, client_for: ClientFactory) -> None:
         trips = await client_for(_mocked()).scheduled_trips(
@@ -617,7 +618,7 @@ class TestSchedules:
         assert len(trips) == 23
 
     async def test_tomorrow_is_not_asked_for(self, client_for: ClientFactory) -> None:
-        """The API has nothing to say about it until midnight."""
+        """The API has no data about it until midnight."""
         mocker = AiohttpClientMocker()
         called = install_raildata_mock(mocker)
         trips = await client_for(mocker).scheduled_trips(
@@ -725,7 +726,7 @@ class TestSchedules:
     async def test_concurrent_invalid_token_spends_only_one_get_token(
         self, client_for: ClientFactory
     ) -> None:
-        """Two concurrent calls hitting Invalid token must not renew twice."""
+        """Two calls at the same time that get Invalid token must not renew two times."""
         from pytest_homeassistant.test_util.aiohttp import (
             AiohttpClientMockResponse,
         )
@@ -795,7 +796,7 @@ class TestSchedules:
 
 
 def _mocked() -> AiohttpClientMocker:
-    """Return a mocker serving every recorded fixture."""
+    """Return a mocker that serves all recorded fixtures."""
     mocker = AiohttpClientMocker()
     install_raildata_mock(mocker)
     return mocker

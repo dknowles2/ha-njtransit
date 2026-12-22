@@ -1,9 +1,9 @@
-"""Invariants the release workflow depends on.
+"""Rules that the release workflow needs.
 
-Every one of these is checked again inside `.github/workflows/release.yml`,
-but a release is the worst place to find out: the tag already exists, the
-draft is already published, and the fix means cutting another one. These fail
-in the pull request instead.
+`.github/workflows/release.yml` checks all of these again. But a release is
+the worst time to find a problem: the tag already exists, the draft is
+already published, and to fix it you must make a new release. These tests
+fail in the pull request.
 """
 
 from __future__ import annotations
@@ -27,16 +27,17 @@ HACS = json.loads((ROOT / "hacs.json").read_text())
 
 SHA_PIN_RE = re.compile(r"@([0-9a-f]{40})$")
 
-# Substituted by the release workflow. Deliberately not a plausible version:
-# a placeholder of "0.0.0" would silently no-op if someone set a real one.
+# The release workflow replaces this. It is not a possible version, on purpose.
+# With a placeholder of "0.0.0", if someone set a real version, the check
+# would do nothing and give no error.
 VERSION_PLACEHOLDER = "0000.0.0"
 
 
 def test_manifest_keeps_the_version_placeholder() -> None:
-    """A hardcoded version would fail the release, not the build.
+    """A version typed by hand would fail the release, not the build.
 
-    The workflow refuses to run if the placeholder is gone, precisely so a
-    stale hand-edited version never ships. This surfaces that earlier.
+    The workflow does not run if the placeholder is not there, so that an old
+    version typed by hand is never released. This test finds it earlier.
     """
     assert MANIFEST["version"] == VERSION_PLACEHOLDER
 
@@ -44,8 +45,8 @@ def test_manifest_keeps_the_version_placeholder() -> None:
 def test_hacs_filename_matches_what_the_workflow_builds() -> None:
     """hacs.json names the asset HACS downloads.
 
-    If these drift, every install fails at download time with nothing wrong
-    in the logs here.
+    If these are different, each installation fails at download, and the logs
+    here show no error.
     """
     assert HACS["filename"] == "njtransit.zip"
     assert HACS["zip_release"] is True
@@ -55,7 +56,7 @@ def test_hacs_filename_matches_what_the_workflow_builds() -> None:
 
 
 def test_domain_matches_the_directory() -> None:
-    """HACS extracts by domain; a mismatch installs into the wrong folder."""
+    """HACS extracts by domain. If they are different, it installs into the wrong folder."""
     assert MANIFEST["domain"] == INTEGRATION.name
 
 
@@ -64,15 +65,15 @@ def test_domain_matches_the_directory() -> None:
     ["manifest.json", "__init__.py", "strings.json", "translations/en.json"],
 )
 def test_shipped_files_exist(required: str) -> None:
-    """Files the release archive asserts are present."""
+    """Files that the release archive checks for."""
     assert (INTEGRATION / required).is_file()
 
 
 def test_manifest_keys_are_sorted_for_hassfest() -> None:
     """domain and name first, then alphabetical.
 
-    hassfest enforces this and it is easy to break when adding a key; the
-    baseline manifest satisfied it by accident until config_flow was added.
+    hassfest requires this, and it is easy to break when you add a key. The
+    first manifest was correct by chance until config_flow was added.
     """
     keys = list(MANIFEST)
     assert keys[:2] == ["domain", "name"]
@@ -80,10 +81,10 @@ def test_manifest_keys_are_sorted_for_hassfest() -> None:
 
 
 def test_no_external_requirements() -> None:
-    """The API client is bundled, so nothing is installed at setup.
+    """The API client is part of the integration, so setup installs nothing.
 
-    If this ever grows an entry, the release notes and README need to say so
-    -- and it becomes a reason to extract `api/` to PyPI properly.
+    If this gets an entry, the release notes and the README must say so.
+    It would also be a reason to move `api/` to a PyPI package.
     """
     assert MANIFEST["requirements"] == []
 
@@ -98,7 +99,7 @@ def _stamp_step() -> dict[str, Any]:
 
 
 def test_release_stamp_step_passes_tag_via_env() -> None:
-    """The stamp step must pass TAG through env rather than interpolating into shell."""
+    """The stamp step must give TAG through env, and must not put it in the shell text."""
     step = _stamp_step()
     assert "TAG" in step.get("env", {})
     assert "${{" not in step["run"]
@@ -116,7 +117,7 @@ def test_release_stamp_step_passes_tag_via_env() -> None:
 def test_release_stamp_step_updates_manifest_for_valid_tags(
     tmp_path: Path, tag: str, expected: str
 ) -> None:
-    """Valid CalVer tags stamp manifest.json cleanly and preserve key order."""
+    """Valid CalVer tags are written into manifest.json, and the key order stays the same."""
     manifest_dir = tmp_path / "custom_components" / "njtransit"
     manifest_dir.mkdir(parents=True)
     manifest_path = manifest_dir / "manifest.json"
@@ -156,7 +157,7 @@ def test_release_stamp_step_updates_manifest_for_valid_tags(
 def test_release_stamp_step_rejects_malicious_tags(
     tmp_path: Path, bad_tag: str
 ) -> None:
-    """Crafted tags containing shell metacharacters or invalid syntax fail safely."""
+    """Tags with shell metacharacters or wrong syntax fail safely."""
     manifest_dir = tmp_path / "custom_components" / "njtransit"
     manifest_dir.mkdir(parents=True)
     manifest_path = manifest_dir / "manifest.json"
@@ -179,7 +180,7 @@ def test_release_stamp_step_rejects_malicious_tags(
 
 
 def test_release_stamp_step_rejects_missing_placeholder(tmp_path: Path) -> None:
-    """Stamping fails loudly if manifest.json no longer has 0000.0.0."""
+    """The stamp step fails with an error if manifest.json does not have 0000.0.0."""
     manifest_dir = tmp_path / "custom_components" / "njtransit"
     manifest_dir.mkdir(parents=True)
     manifest_path = manifest_dir / "manifest.json"
@@ -217,16 +218,16 @@ def test_workflows_have_permissions_and_sha_pinned_actions() -> None:
 
 
 def test_ci_workflow_invariants() -> None:
-    """release-drafter re-labels edited PRs."""
+    """release-drafter adds labels again when a PR is edited."""
     drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
     assert "edited" in drafter["on"]["pull_request"]["types"]
 
 
 def test_deprecations_fail_the_suite() -> None:
-    """A deprecation raised under test is an error, in CI and locally alike.
+    """A deprecation warning in a test is an error, in CI and on your computer.
 
-    Asserted by raising one, because the filter lives in `conftest.py` and
-    losing it would otherwise look exactly like having no deprecations.
+    The test raises one, because the filter is in `conftest.py`. If the
+    filter were removed, it would look the same as having no deprecations.
     """
     with pytest.raises(DeprecationWarning):
         warnings.warn("canary", DeprecationWarning, stacklevel=1)
@@ -235,10 +236,10 @@ def test_deprecations_fail_the_suite() -> None:
 def test_the_release_draft_is_numbered_by_calver() -> None:
     """The draft's version comes from `next_calver.py`, not the resolver.
 
-    Release-drafter alone bumps a position on the previous tag and so proposed
-    `2026.9.4` in November. Dropping the `version` input, or the step feeding
-    it, puts that back -- with nothing failing, since a wrong number is still
-    a number.
+    Alone, release-drafter increases one number of the last tag, so it gave
+    `2026.9.4` in November. If you remove the `version` input, or the step
+    that gives it a value, that problem comes back. Nothing fails, because a
+    wrong number is still a number.
     """
     drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
     steps = drafter["jobs"]["update_release_draft"]["steps"]
@@ -257,12 +258,12 @@ def test_the_release_draft_is_numbered_by_calver() -> None:
 
 
 def test_the_release_draft_rolls_over_on_the_first() -> None:
-    """A draft last written in October must not still read October in November."""
+    """A draft last written in October must not still show October in November."""
     drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
     crons = [entry["cron"] for entry in drafter["on"]["schedule"]]
     assert any(cron.split()[2] == "1" for cron in crons)
-    # The job must run on that schedule, not only on pushes -- it was gated
-    # on `push` alone before, which would have made the cron a no-op.
+    # The job must run on that schedule, not only on pushes. Before, it ran
+    # only on `push`, so the cron would have done nothing.
     assert (
         drafter["jobs"]["update_release_draft"]["if"]
         == "github.event_name != 'pull_request'"

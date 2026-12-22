@@ -1,10 +1,9 @@
 /**
- * The card itself, rendered into a document.
+ * The card, rendered in a document.
  *
- * This is the half that had no test at all before. The YAML version could
- * only be checked by lifting its markdown out and running it through Home
- * Assistant's template engine, which said nothing about what the browser did
- * with the result.
+ * Before, this part had no test. We could only test the YAML version if we
+ * took its markdown out and rendered it with Home Assistant's template
+ * engine. That told us nothing about what the browser did with the result.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -113,10 +112,9 @@ describe("the hero", () => {
   });
 
   it("re-counts without any entity changing", async () => {
-    // The thing a markdown card could not do. Its content only re-rendered
-    // when some entity updated, so the countdown was stale for as long as the
-    // integration's poll interval -- up to a couple of minutes wrong on the
-    // number the whole card exists to show.
+    // A markdown card could not do this. Its content changed only when an entity
+    // changed, so the countdown stayed old until the integration polled again. The
+    // main number on the card could be wrong by up to two minutes.
     const card = await mount(
       fakeHass([departure(`${PREFIX}_next_departure`, IN_31_MINUTES)]),
     );
@@ -140,7 +138,7 @@ describe("the hero", () => {
   });
 
   it("keeps counting down for a delayed train past its scheduled time", async () => {
-    // Scheduled 5 minutes ago, running 15 minutes late -> still 10 minutes out.
+    // Scheduled 5 minutes ago, 15 minutes late -> leaves in 10 minutes.
     const pastScheduled = "2026-08-09T21:55:00.000Z";
     const card = await mount(
       fakeHass([
@@ -153,7 +151,7 @@ describe("the hero", () => {
     );
 
     expect(text(card, ".countdown")).toBe("10min");
-    // Subtitle keeps the scheduled clock time so riders match the station sign.
+    // The subtitle shows the scheduled time, so that it agrees with the station sign.
     expect(text(card, "h2 .clock")).toBe("5:55 PM");
     expect(text(card, "tbody tr .relative")).toBe("10m");
   });
@@ -192,9 +190,8 @@ describe("the hero", () => {
   });
 
   it("never counts down to a cancelled train", async () => {
-    // Observed during a line suspension: a five-centimetre countdown to a
-    // train that was not running, with "Cancelled" underneath it in
-    // eight-point type.
+    // We saw this during a line suspension: a large countdown to a train that
+    // did not run, with "Cancelled" in very small text under it.
     const card = await mount(
       fakeHass([
         departure(`${PREFIX}_next_departure`, IN_31_MINUTES, {
@@ -292,8 +289,8 @@ describe("the pills", () => {
   });
 
   it("colours a cancellation differently from a delay", async () => {
-    // The tone is a class now. In the YAML card it was `strong > code` versus
-    // `del > code`, and card-mod had to pierce a shadow root to apply either.
+    // The tone is now a class. In the YAML card it was `strong > code` or
+    // `del > code`, and card-mod had to change styles inside a shadow root.
     const cancelled = await mount(
       fakeHass([
         departure(`${PREFIX}_next_departure`, IN_31_MINUTES, {
@@ -344,13 +341,13 @@ describe("the card's tint", () => {
     card.shadowRoot?.querySelector("ha-card")?.className.trim() ?? "";
 
   it("goes red when the train being shown is cancelled", async () => {
-    // The card is read at arm's length on a platform, where a pill is too
-    // small to resolve and the surface is the only thing that carries.
+    // People read the card from a distance on a platform. There, a pill is too
+    // small to see, and only the card background is visible.
     //
-    // It has to be the *favourite* that is cancelled. A cancelled train the
-    // card has already skipped past is not the reader's problem, and tinting
-    // the whole card for it would be crying wolf on the twenty other evenings
-    // something on the board is off.
+    // The cancelled train must be the *favorite*. A cancelled train that the card
+    // already skipped is not your problem. If the whole card became red for it,
+    // it would give a false alarm on the many evenings when something on the
+    // board is wrong.
     const card = await mount(
       fakeHass([
         departure(`${PREFIX}_next_departure`, IN_31_MINUTES, {
@@ -408,7 +405,7 @@ describe("the card's tint", () => {
   });
 
   it("reads a suspended line as bad, not as quiet", async () => {
-    // Nothing left to run and nothing scheduled look identical in the hero
+    // "No trains left" and "no trains scheduled" look the same in the large
     // text, and one of them is an emergency.
     const suspended = await mount(
       fakeHass([
@@ -478,8 +475,8 @@ describe("following a favourite", () => {
   });
 
   it("explains itself when showing somebody else's train", async () => {
-    // Without this the fallback is indistinguishable from the favourite, and
-    // the number at the top is for a service the reader was never catching.
+    // Without this, you cannot tell the fallback train from the favorite, and the
+    // number at the top is for a train that you did not plan to take.
     const hass = fakeHass([
       departure(`${PREFIX}_next_departure`, IN_31_MINUTES),
       { ...empty(`${PREFIX}_next_favorite`), attributes: { favorites: ["6615"] } },
@@ -502,8 +499,8 @@ describe("following a favourite", () => {
   });
 
   it("does not report progress for a train it is not following", async () => {
-    // `stops_away` only tracks the favourite, so it is only ever news when
-    // the card is showing one.
+    // `stops_away` follows only the favorite, so it is useful only when the card
+    // shows the favorite.
     const hass = fakeHass([
       departure(`${PREFIX}_next_departure`, IN_31_MINUTES),
       {
@@ -542,8 +539,8 @@ describe("the board", () => {
   });
 
   it("opens the entity behind a row", async () => {
-    // Not possible at all from a markdown card, which is why the YAML
-    // dashboard's table was three lines of text you could only read.
+    // A markdown card cannot do this. That is why the YAML dashboard's table was
+    // three lines of text that were difficult to read.
     const card = await mount(
       fakeHass([departure(`${PREFIX}_next_departure`, IN_31_MINUTES)]),
     );
@@ -619,21 +616,21 @@ describe("the board", () => {
   });
 
   it("stops ticking once it is off the page and refreshes on reconnect", async () => {
-    // A dashboard left open on a wall tablet would otherwise accumulate a
-    // timer per card rebuild, forever.
+    // Without this, a dashboard that stays open on a wall tablet would add one
+    // timer each time a card is made again, with no limit.
     const card = await mount(
       fakeHass([departure(`${PREFIX}_next_departure`, IN_31_MINUTES)]),
     );
     const cleared = vi.spyOn(globalThis, "clearInterval");
 
-    // Calling connectedCallback while already connected clears the prior timer.
+    // If connectedCallback runs while connected, it clears the old timer.
     card.connectedCallback();
     expect(cleared).toHaveBeenCalledTimes(1);
 
     card.remove();
     expect(cleared).toHaveBeenCalledTimes(2);
 
-    // Advancing system time while detached refreshes `_now` on reconnect.
+    // If the system time moves while detached, `_now` updates on reconnect.
     vi.setSystemTime(new Date("2026-08-09T22:10:00.000Z"));
     document.body.append(card);
     await card.updateComplete;

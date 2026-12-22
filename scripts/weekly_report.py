@@ -1,29 +1,31 @@
 #!/usr/bin/env python3
-"""Score the signalled platform weekly, and keep the answers.
+"""Score the signal platform each week, and keep the results.
 
-What it produces, per run:
+Each run makes:
 
-* a dated Markdown report, and a copy as `latest.md`;
-* rows appended to `signal.csv`, one per service day scored, so drift is a
-  file you can plot rather than a set of reports someone has to read and
-  compare.
+* a Markdown report with the date, and a copy named `latest.md`;
+* new rows in `signal.csv`, one for each scored service day. So you can plot
+  changes over time from one file, and nobody must read and compare many
+  reports.
 
-This report used to carry three more sections: a table of eight hand-written
-models and a fitted ranker that predicted the track from the board's own
-history, the weights that ranker learned, and how nypenn.live's published
-predictions scored. They ran weekly from September to November 2026 against a
-bar set before any data existed -- 60% top-1 -- and the best of them sat
-between 23% and 28% the whole time, while the collection behind it tripled.
-That settled it: the board's history does not say which track a train will
-use, and more of it does not help. They were removed rather than left running,
-along with the diagnostics fetch from Home Assistant they needed. Git history
-has them; the last commit carrying them is the merge of #80.
+Before, this report had three more sections: a table of eight models that we
+wrote by hand and one trained ranking model that predicted the track from the
+board's history, the weights of that ranking model, and the score of
+nypenn.live's published predictions. They ran each week from September to
+November 2026. The target, set before we had any data, was 60% top-1. The best
+model stayed between 23% and 28% for all of that time, while the data
+increased three times. This showed that the board's history does not tell
+which track a train will use, and more history does not help. We removed
+these sections, and the request for Home Assistant diagnostics that they
+needed. They are in the Git history. The last commit that has them is the
+merge of #80.
 
 Usage:
     python scripts/weekly_report.py --out ~/nypenn/reports \\
         --raildata-log ~/nypenn/raildata.jsonl
 
-Everything below is stdlib. This is an operations tool, not shipped code.
+It uses only the standard library. This is an operations tool, and it is
+not part of the integration.
 """
 
 from __future__ import annotations
@@ -52,32 +54,32 @@ SIGNAL_COLUMNS = [
     "median_head_start",
 ]
 
-# How far behind the run the collector's log may fall before the report says
-# so. Twelve hours rather than a day: the collector polls every thirty seconds,
-# so even half a day of silence is well over a thousand failed polls and not
-# something that happens quietly.
+# The maximum age of the newest record in the collector's log before the
+# report shows a warning. Twelve hours, not a day: the collector polls every
+# thirty seconds, so half a day with no data is more than a thousand failed
+# polls. That does not occur with no cause.
 #
-# This exists because it already happened. The host lost outbound network for
-# 57 hours in August and the collector -- correctly -- logged the failures and
-# carried on. The weekly report went on printing the same accuracy tables from
-# frozen data, and a stale section reads exactly like a current one. The
-# numbers were not wrong; they were just answering a question about last
-# Tuesday while appearing to answer one about today.
+# We added this because it occurred. In August, the computer had no outbound
+# network for 57 hours. The collector correctly logged the failures and
+# continued. The weekly report continued to print the same accuracy tables
+# from old data, and an old section looks the same as a current one. The
+# numbers were correct, but they were for last Tuesday, and they seemed to be
+# for today.
 STALE_AFTER = timedelta(hours=12)
 
-# How much of a log's tail is read to find its newest record. Every record is
-# one line of well under a kilobyte, so this always spans several of them
-# without reading the 900MB in front.
+# How much of the end of a log the report reads to find the newest record.
+# Each record is one line of much less than a kilobyte, so this always
+# includes some records, and the report does not read the 900MB before them.
 _TAIL_BYTES = 64 * 1024
 
 
 def last_record_at(path: Path) -> datetime | None:
-    """Return when the newest record in a collector log was written.
+    """Return the time when the newest record in a collector log was written.
 
-    Read from the tail rather than by scanning the file. The first line in the
-    window may be cut in half, and the last may be half-written if the
-    collector is appending at that moment, so any line that does not parse is
-    skipped rather than trusted.
+    This reads the end of the file, and does not read all of the file. The
+    first line that it reads can be cut, and the last line can be incomplete
+    if the collector writes to it at that time. So it skips lines that it
+    cannot parse.
     """
     with path.open("rb") as file:
         file.seek(0, 2)
@@ -97,15 +99,15 @@ def last_record_at(path: Path) -> datetime | None:
 def signal_section(
     logs: list[Path], days: int | None, run_at: datetime
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Return how the signalled platform did, from the collector's own logs.
+    """Return the score of the signal platform, from the collector's logs.
 
-    A window is applied here rather than in the report body. The change log
-    grows by about 300MB a month and the collector host is the machine running
-    this, so a run that loaded all of it to print a fortnight would be killed
-    on the host it exists to report from.
+    The time period is applied here, not in the body of the report. The change
+    log increases by about 300MB a month, and the collector computer also runs
+    this script. A run that loaded all of it to print two weeks would be
+    stopped by the system on the computer that it reports on.
 
-    `run_at` is passed rather than read from the clock so the staleness check
-    is against the moment the report claims to describe.
+    `run_at` is a parameter, and the script does not read it from the clock.
+    So the age check uses the time that the report describes.
     """
     present = [path for path in logs if path.is_file()]
     if not present:
@@ -137,11 +139,11 @@ def signal_section(
 
 
 def append_csv(path: Path, columns: list[str], rows: list[dict[str, Any]]) -> None:
-    """Append rows, writing the header only when the file is new.
+    """Add rows. Write the header only when the file is new.
 
-    Append rather than rewrite: these files are the record of what was true on
-    a given week, and a run that recomputed history would erase exactly the
-    drift they exist to show.
+    Add rows, and do not write the file again. These files record what was
+    true in each week. A run that calculated old weeks again would remove the
+    changes over time that the files exist to show.
     """
     if not rows:
         return

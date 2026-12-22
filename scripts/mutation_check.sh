@@ -1,31 +1,33 @@
 #!/bin/zsh
 #
-# Break one real behaviour at a time and check the suite notices.
+# Break one real behavior at a time, and check that the tests find it.
 #
-# Coverage says a line ran. It does not say anything asserted what the line
-# did, and every gap this script has found so far was a line with 100%
-# coverage sitting under a test that could not fail. Run it after changing
-# behaviour, not on a schedule.
+# Coverage tells you that a line ran. It does not tell you that a test checked
+# what the line did. Each problem that this script found was a line with 100%
+# coverage, under a test that could not fail. Run it after you change
+# behavior, not on a schedule.
 #
 #   ./scripts/mutation_check.sh
 #
-# A SURVIVED line means the suite passes with that behaviour broken. A SKIP
-# means the pattern no longer exists -- the entry needs rewriting or deleting,
-# and is reported rather than silently passing.
+# SURVIVED means that the tests pass when that behavior is broken. SKIP means
+# that the pattern is no longer in the file. Then you must write the entry
+# again or remove it. The script reports it, and does not pass it with no
+# message.
 #
-# Source files are restored after each run, including on failure. Check `git
-# status` afterwards regardless: an interrupted run leaves a mutation in place.
+# The script restores the source files after each run, also after a failure.
+# But always check `git status` after: if you stop a run, a mutation stays in
+# the file.
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
 failures=0
 
-# Break one thing, run one suite, put the file back.
+# Break one thing, run one test suite, and restore the file.
 #
-# `suite` is the command that should now fail. The card is TypeScript with its
-# own runner, so a mutation there has to be judged by vitest -- running pytest
-# against a broken card would pass and read as a gap in the Python tests.
+# `suite` is the command that must now fail. The card is TypeScript and has
+# its own test runner, so vitest must check a mutation in the card. pytest on a
+# broken card would pass, and it would look like a missing Python test.
 mutate() {
   local desc=$1 file=$2 from=$3 to=$4 suite=$5
   cp "$file" /tmp/njt_mutation_backup
@@ -44,8 +46,9 @@ PY
     return
   fi
 
-  # Exit code, not output text: `-x` changes which line the summary lands on,
-  # and grepping for "failed" misses the uppercase "FAILED" that `-x` prints.
+  # Use the exit code, not the output text. `-x` changes the line where the
+  # summary is, and a grep for "failed" does not find the "FAILED" that `-x`
+  # prints.
   eval "$suite" >/dev/null 2>&1
   local code=$?
   cp /tmp/njt_mutation_backup "$file"
@@ -62,21 +65,21 @@ run() {
   mutate "$1" "$2" "$3" "$4" "uv run pytest -q -x"
 }
 
-# The card is not rebuilt here. vitest reads `frontend/src` directly, so the
-# committed bundle is irrelevant to whether a mutation is caught.
+# The card is not built again here. vitest reads `frontend/src` directly, so
+# the committed bundle has no effect on whether the tests find a mutation.
 run_card() {
   mutate "$1" "$2" "$3" "$4" "npm --prefix frontend test"
 }
 
-# Restores the exact ordering shipped in 2026.8.11, which broke the second
-# commute of anyone running two.
+# Puts back the order from release 2026.8.11. That order broke the second
+# commute for all users who had two.
 run "the card is claimed after an await instead of before" \
   custom_components/njtransit/frontend.py \
   "    hass.data[_REGISTERED] = True
 
-    # After the claim, deliberately. A missing bundle leaves the flag set, so
-    # the entries behind this one skip rather than each re-checking a file
-    # that cannot appear while Home Assistant is running.
+    # This check is after the flag, on purpose. If the bundle is missing, the
+    # flag stays set, so the next entries stop here. They do not check again
+    # for a file that cannot appear while Home Assistant runs.
     path = bundle_path()
     if not await hass.async_add_executor_job(path.is_file):
         return" \
@@ -140,19 +143,17 @@ run "direct-only filter disabled" \
   custom_components/njtransit/coordinator.py \
   "if not trip.has_transfer" "if True"
 
-# The RailData account entry. A commute no longer carries its own
-# credentials -- it references an account entry that owns the shared client,
-# and reauth, migration and setup-ordering all depend on getting that
-# reference right.
-# The migration's own pre-check (`_async_ensure_account_entry` in
-# `__init__.py`) is no longer the only thing standing between two commutes
-# on one username and two account entries: `async_create_account_entry`
-# creates the account through the config flow's own `async_step_import`,
-# which sets the unique ID and aborts on a collision before creating
-# anything, so a second caller gets the existing account back even with the
-# pre-check disabled. Breaking the pre-check alone no longer produces two
-# accounts -- mutating the fallback that reads an aborted flow's result is
-# what actually exercises the collapse-to-one-account guarantee now.
+# The RailData account entry. A commute no longer has its own credentials. It
+# refers to an account entry that owns the shared client. Reauth, migration
+# and the order of setup all need that reference to be correct.
+# The migration's check (`_async_ensure_account_entry` in `__init__.py`) is
+# no longer the only thing that stops two commutes with one username from
+# making two account entries. `async_create_account_entry` makes the account
+# through the config flow's `async_step_import`, which sets the unique ID and
+# aborts on a duplicate before it makes anything. So a second caller gets the
+# existing account, also when the check is disabled. If you break only the
+# check, you do not get two accounts. To test the rule of one account, you
+# must break the fallback that reads the result of an aborted flow.
 run "a raced account creation raises instead of returning the existing one" \
   custom_components/njtransit/account.py \
   "    existing = find_account_entry(hass, username)
@@ -189,9 +190,8 @@ run "an account unload schedules reloads even while Home Assistant is stopping" 
   "    if hass.is_stopping:" \
   "    if False:"
 
-# The RailData source. Each of these is a behaviour the daily limits or the
-# signal's honesty depend on, and each was fully covered before it was
-# asserted.
+# The RailData source. The daily limits, or a correct signal, need each of
+# these behaviors. Each had full coverage before any test checked it.
 run "a stored RailData token is never reused" \
   custom_components/njtransit/api/raildata.py \
   "if isinstance(value, str) and value and self._token_usable(issued):" \
@@ -247,8 +247,8 @@ run "the signal overrides the board" \
   '        if False:
             return "board"'
 
-# The weekly signal score decodes with this file too, so a regression here
-# shows up both on phones and in the number that says how good they are.
+# The weekly signal score also uses this file to decode. So a bug here shows
+# on phones, and also in the number that tells how correct the phones are.
 run "circuits: a Penn circuit with no half-suffix stops decoding" \
   custom_components/njtransit/api/circuits.py \
   '_PENN_AJO = re.compile(r"AJO(\d+)[AB]?TK$")' \
@@ -328,9 +328,8 @@ run "alert matching stops normalizing the board id" \
   "if departure.train_id.upper() in alert.train_ids:" \
   "if departure.train_id in alert.train_ids:"
 
-# The blueprint is not Python, but it is where the bugs a user actually feels
-# have come from, and `run` only cares about text. Each of these is a real
-# defect that reached a phone.
+# The blueprint is not Python, but the bugs that users saw came from it, and
+# `run` only changes text. Each of these is a real bug that got to a phone.
 
 run "blueprint: as_timestamp loses its default" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
@@ -357,10 +356,10 @@ run "blueprint: the origin radius swallows everywhere" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
   "{{ away is not none and away <= effective_radius | float(0) }}
     {%- endif -%}
-  # Whether you are somewhere this train could still be caught from." \
+  # True if you are at a place from which you can still catch this train." \
   "{{ true }}
     {%- endif -%}
-  # Whether you are somewhere this train could still be caught from."
+  # True if you are at a place from which you can still catch this train."
 
 run "blueprint: the commute window stops gating" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
@@ -404,8 +403,8 @@ run "disruption: an unset window blocks everything" \
   "{{ windows | count == 0" \
   "{{ false"
 
-# Release numbering. Both of these still produce a valid-looking version,
-# which is why they need a test rather than a glance at the draft.
+# Release numbers. Both of these still give a version that looks correct. So
+# they need a test. A look at the draft is not enough.
 
 run "calver: a new month keeps counting the old month's patches" \
   scripts/next_calver.py \
@@ -417,8 +416,7 @@ run "calver: a release dated ahead is numbered backwards" \
   "    if (year, month) > (today.year, today.month):" \
   "    if False:"
 
-# The weekly report. Its failure mode is a section that looks current and
-# is not.
+# The weekly report. When it fails, a section looks current but is old.
 
 run "report: a frozen collection is reported as current" \
   scripts/weekly_report.py \
@@ -434,8 +432,8 @@ run "report: a half-written last line hides the newest record" \
             return None
         if isinstance(record, dict)"
 
-# The example dashboard. Not shipped code, but it is the surface a commuter
-# actually reads, and every bug it has had was visible only on a screen.
+# The example dashboard. It is not part of the integration, but commuters
+# read it, and you could see each of its bugs only on a screen.
 
 run "dashboard: the hero falls back to a cancelled train" \
   dashboards/trains.yaml \
@@ -457,9 +455,9 @@ run "status_text drops the delay" \
   custom_components/njtransit/api/models.py \
   'return f"{self.delay_minutes} min late"' 'return "late"'
 
-# The Lovelace card. Same failures as the dashboard it replaces, plus the two
-# it can have that a markdown card could not: a countdown that stops counting,
-# and a timer that outlives the card.
+# The Lovelace card. It can have the same bugs as the dashboard that it
+# replaces, and two more that a markdown card could not have: a countdown that
+# stops, and a timer that continues after the card is removed.
 
 run_card "card: the hero falls back to a cancelled train" \
   frontend/src/commute.ts \
@@ -529,9 +527,10 @@ run_card "card: the tick timer outlives the card" \
   'if (false) {
       clearInterval(this._timer);'
 
-# The signalled-platform measurement. The second of these is the reason the
-# module exists: the hand-rolled version scored against the board's first
-# posting and reported misses on departures the signal had got right.
+# The signal platform measurement. The second entry is the reason that the
+# module exists: the version that we wrote by hand scored against the board's
+# first track, and reported misses for departures where the signal was
+# correct.
 run "signal: healing is judged against the posting that got revised" \
   scripts/signal_accuracy.py \
   'healed = signal is not None and signal != board_final and board_final in after' \

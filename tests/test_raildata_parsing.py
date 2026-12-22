@@ -27,7 +27,7 @@ from .conftest import load_raildata_fixture
 
 
 class TestTimestamps:
-    """Full timestamps, so no midnight guesswork."""
+    """Full timestamps, so there is no guess about midnight."""
 
     def test_parses_the_feed_format(self) -> None:
         assert parse_timestamp("14-Sep-2026 09:32:00 PM") == datetime(
@@ -60,7 +60,7 @@ class TestBoard:
         assert board.fullscreen_message is None
 
     def test_a_live_row(self) -> None:
-        """Train 6671: `in 9 Min`, 50 seconds late, six cars reporting."""
+        """Train 6671: `in 9 Min`, 50 seconds late, six cars with data."""
         board = parse_board(
             "Short Hills Station",
             "RT",
@@ -82,7 +82,7 @@ class TestBoard:
         assert train.signaled_track is None
 
     def test_a_row_without_realtime_data(self) -> None:
-        """Blank status means nothing is known, not that the train is on time."""
+        """An empty status means that nothing is known, not that the train is on time."""
         board = parse_board(
             "Short Hills Station",
             "RT",
@@ -148,7 +148,7 @@ class TestBoard:
 
 
 class TestDelay:
-    """`SEC_LATE` is always present; a blank status is what makes it mean nothing."""
+    """`SEC_LATE` is always there. When the status is empty, it means nothing."""
 
     @pytest.mark.parametrize(
         ("status", "seconds", "expected"),
@@ -170,7 +170,7 @@ class TestDelay:
 
 
 class TestTrackTranslation:
-    """Appendix II: a few stations report the railroad's number, not the sign's."""
+    """Appendix II: some stations give NJ Transit's internal number, not the number on the sign."""
 
     @pytest.mark.parametrize(
         ("code", "track", "expected"),
@@ -181,7 +181,7 @@ class TestTrackTranslation:
             ("ST", "Single", "S"),
             ("UV", "B", "2"),
             ("NA", "0", "A"),
-            # Everywhere else the number is the number.
+            # At all other stations, the number is the number on the sign.
             ("NY", "4", "4"),
             ("RT", "2", "2"),
         ],
@@ -191,7 +191,7 @@ class TestTrackTranslation:
 
 
 class TestMessages:
-    """`getStationMSG`, assembled from the documentation's examples."""
+    """`getStationMSG`, made from the examples in the documentation."""
 
     def test_one_alert_per_line_in_scope(self) -> None:
         alerts = parse_messages(load_raildata_fixture("station_msg"))
@@ -206,7 +206,7 @@ class TestMessages:
         by_text = {a.message[:12]: a for a in alerts}
 
         assert by_text["NJCL train #"].train_ids == frozenset({"3240"})
-        # "Please take train #3846" is the remedy, not a casualty.
+        # "Please take train #3846" tells you what to do. That train has no problem.
         assert by_text["Northeast Co"].train_ids == frozenset()
 
     def test_the_live_message(self) -> None:
@@ -247,10 +247,10 @@ class TestMessages:
     def test_the_line_table_matches_the_board_the_way_the_website_does(self) -> None:
         """A Short Hills board resolves to the same alert codes on both sources.
 
-        `alert_line_codes` walks board titles through the line list to the
-        umbrella codes the alert feed uses. RailData's table must produce the
-        same answer as the website's `getTrainLines` did for the same board,
-        or one alert sensor cannot serve both.
+        `alert_line_codes` uses the line list to change board titles into the
+        general codes that the alert feed uses. RailData's table must give the
+        same result as the website's `getTrainLines` for the same board. If
+        not, one alert sensor cannot work with both sources.
         """
         codes = alert_line_codes({"Morristown Line", "Gladstone Branch"}, LINES)
         assert codes == frozenset({"MNE", "MNEG"})
@@ -310,14 +310,14 @@ class TestStops:
         assert run.stops[0].status is TrainStatus.DELAYED
 
     def test_an_unknown_train_has_no_stops(self) -> None:
-        """The endpoint answers with every field null."""
+        """The endpoint gives a response with all fields null."""
         run = parse_train_run("9999", {"TRAIN_ID": None, "STOPS": None})
         assert run.train_id == "9999"
         assert run.stops == ()
 
 
 class TestSchedule:
-    """`getStationSchedule`, joined into journeys."""
+    """`getStationSchedule`, joined into trips."""
 
     def test_parses_a_station_day(self) -> None:
         calls = parse_schedule(
@@ -338,7 +338,7 @@ class TestSchedule:
         assert (call.departs - call.arrives).total_seconds() == 60
 
     def test_joins_into_direct_trains(self) -> None:
-        """23 direct trains a day, Short Hills to New York, as SPEC 2.7 counts."""
+        """23 direct trains a day, Short Hills to New York, as SPEC §2.7 counts."""
         trips = join_schedules(
             parse_schedule("RT", load_raildata_fixture("station_schedule_short_hills")),
             parse_schedule("NY", load_raildata_fixture("station_schedule_new_york")),
@@ -362,12 +362,12 @@ class TestSchedule:
         assert all(trip.departure < trip.arrival for trip in trips)
 
     def test_a_station_joined_with_itself_yields_nothing(self) -> None:
-        """Every New York call either originates or terminates there.
+        """Each New York stop is the first stop or the last stop of the train.
 
-        A terminating call cannot start a journey and an originating one
-        cannot end it. And the 27-hour window holds train 3201 twice, a day
-        apart -- without the duration bound, this morning's 00:05 would
-        pair with tomorrow's as a 1440-minute trip.
+        A last stop cannot start a trip, and a first stop cannot end one.
+        Also, the 27-hour window has train 3201 two times, one day apart.
+        Without the maximum duration, this morning's 00:05 would pair with
+        tomorrow's as a 1440-minute trip.
         """
         trips = join_schedules(
             parse_schedule("NY", load_raildata_fixture("station_schedule_new_york")),
@@ -378,8 +378,8 @@ class TestSchedule:
     def test_a_run_a_day_later_is_not_this_journey(self) -> None:
         """The 27-hour window can hold the same number twice.
 
-        Here the only call at the destination is tomorrow's, a reachable
-        stop 24 hours on. Without the duration bound it pairs.
+        Here the only stop at the destination is tomorrow's, 24 hours later.
+        Without the maximum duration, they would pair.
         """
         origin = parse_schedule(
             "XX", _day("XX", [("1", "14-Sep-2026 09:00:00 AM", "1", "S")])
@@ -453,7 +453,7 @@ class TestSightings:
         assert {s.train_id for s in sightings if s.platform} == {"3289", "3889"}
         assert by_id["3889"].platform == "3"
         assert by_id["3889"].scheduled == datetime(2026, 9, 14, 21, 35, tzinfo=TZ)
-        # Seen, but not on a Penn platform: a Bergen County train upstate.
+        # Seen, but not on a Penn platform: a Bergen County train far to the north.
         assert by_id["65"].platform is None
 
     def test_no_platforms_at_a_station_without_a_decoder(self) -> None:
@@ -478,7 +478,7 @@ class TestSightings:
 def _day(
     code: str, calls: list[tuple[str, str, str, str]]
 ) -> list[dict[str, str | list]]:
-    """Return a one-station ``getStationSchedule`` payload from bare tuples."""
+    """Return a ``getStationSchedule`` payload for one station, from tuples."""
     return [
         {
             "STATION_2CHAR": code,

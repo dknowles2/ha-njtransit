@@ -1,263 +1,282 @@
 # Agent instructions for ha-njtransit
 
-`ha-njtransit` is a HACS custom component for Home Assistant that surfaces NJ
-Transit rail departures and service alerts for a specific commute.
+`ha-njtransit` is a HACS custom component for Home Assistant. It shows NJ
+Transit rail departures and service alerts for one commute.
 
-- **[SPEC.md](SPEC.md) is the source of truth.** Read it before writing code.
-  It records the API surface, the constraints that were established
-  empirically, and *why* each design decision went the way it did. Several of
-  those decisions look wrong until you know what was tried.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — fork-and-PR mechanics.
+- **[SPEC.md](SPEC.md) is the source of truth.** Read it before you write code.
+  It describes the API, the limits that we found by testing, and the reason
+  for each design decision. Some of those decisions look wrong until you know
+  what we tried before.
+- [CONTRIBUTING.md](CONTRIBUTING.md) tells you how to fork the repository and
+  send a pull request.
 
-## The one thing to understand first
+## Know this first
 
-There are two data sources, and a commute reads from one of them (SPEC §2.9).
+There are two data sources. Each commute reads from one of them (SPEC §2.9).
 
-The default is the private GraphQL endpoint behind njtransit.com: no auth, no
-documentation, no compatibility promise, introspection disabled, and a WAF in
-front. Everything known about it was reverse-engineered, and it can change
-without notice.
+The default source is the private GraphQL endpoint that njtransit.com uses. It
+has no authentication and no documentation, and NJ Transit does not promise to
+keep it the same. Introspection is off, and a web application firewall (WAF)
+is in front of it. We found all that we know about it by examining the
+website. It can change at any time.
 
-The other is NJ Transit's documented RailData API, which needs a developer
-account and rations its calls -- ten sign-ins a day, five schedule downloads a
-day. `api/raildata.py` keeps the token and every fetched station-day in
-storage so a restart spends nothing; if you touch it, keep it that way, and
-never log, print or assert on a credential. In return it carries the one
-thing the website cannot: the signaling system's view of which platform a
-train is standing on, decoded per station in `api/circuits.py`. Only New York
-Penn is decoded. **`Departure.signaled_track` is kept apart from
-`Departure.track` on purpose** -- the board is what the signal is scored
-against (`scripts/signal_accuracy.py`), and folding the signal into it would
-make that score measure itself.
+The other source is NJ Transit's documented RailData API. It needs a developer
+account and limits the number of calls: ten sign-ins a day and five schedule
+downloads a day. `api/raildata.py` keeps the token and each station-day that
+it downloads in storage, so a restart uses no calls. If you change that file,
+keep this behavior. Never log, print or assert on a credential.
 
-Everything above `api/` sees only the models. Both clients satisfy the
-`RailSource` protocol in `api/source.py`; do not make a coordinator or entity
-depend on which one it has.
+RailData gives one thing that the website cannot: the signal system's data
+about which platform a train is at. `api/circuits.py` decodes this data for
+each station. At this time it decodes only New York Penn.
+**`Departure.signaled_track` is separate from `Departure.track` on purpose.**
+`scripts/signal_accuracy.py` measures the signal against the board. If you put
+the signal value into the board value, the script would compare the signal
+with itself.
 
-A RailData commute does not hold its own credentials. It references a
-separate *account* config entry (`account.py`) that authenticates once and
-owns the shared client and `CoordinatorStore` -- see SPEC §2.9 and §8.1
-before touching `config_flow.py`'s RailData steps, `__init__.py`'s
-account/commute setup split, or `async_migrate_entry`. Adding a commute on
-an account already set up must not spend a second sign-in, and a rejected
-credential must ask once, on the account, not once per commute using it.
+The code above `api/` sees only the models. Both clients implement the
+`RailSource` protocol in `api/source.py`. A coordinator or entity must not
+depend on which client it has.
 
-Two consequences of the website's nature shape the whole codebase:
+A RailData commute does not keep its own credentials. It refers to a separate
+*account* config entry (`account.py`). The account entry signs in one time
+and owns the shared client and the `CoordinatorStore`. Before you change the
+RailData steps in `config_flow.py`, the split between account and commute
+setup in `__init__.py`, or `async_migrate_entry`, read SPEC §2.9 and §8.1.
+When a user adds a commute to an account that is already set up, the
+integration must not sign in again. When NJ Transit rejects a credential, the
+integration must ask for it one time, on the account, not one time for each
+commute that uses it.
 
-1. **Never widen a GraphQL field selection casually.** Asking for a field the
-   server cannot populate nulls the *entire* response, not just that field.
-   `getTrainStations { latitude }` returns `data: null` because
-   `Station.latitude` is non-nullable in the schema and null in the data.
-   Selections are pinned per query in `api/queries.py` and mirror what
-   njtransit.com itself sends. See SPEC §3.1.
-2. **Always use named operations with `variables`.** Inline arguments are
-   rejected by the WAF with `{"status":400,"message":"Malformed request"}` —
-   which is not GraphQL-shaped and needs its own error branch. See SPEC §3.2.
+Because of what the website endpoint is, two rules apply to all of the code:
 
-## Verifying against the real API
+1. **Do not add fields to a GraphQL field selection without a good reason.**
+   If you ask for a field that the server cannot fill, the *whole* response
+   becomes null, not only that field. `getTrainStations { latitude }` returns
+   `data: null`, because `Station.latitude` cannot be null in the schema but is
+   null in the data. Each query in `api/queries.py` has a fixed selection that
+   is the same as the one that njtransit.com sends. See SPEC §3.1.
+2. **Always use named operations with `variables`.** The WAF rejects arguments
+   written in the query text with `{"status":400,"message":"Malformed
+   request"}`. This is not a GraphQL error, so the code needs a separate error
+   path for it. See SPEC §3.2.
 
-`scripts/extract_ops.py` re-derives the site's own GraphQL operations from its
-JS bundles. This is the substitute for introspection:
+## Checking the real API
+
+Introspection is off, so `scripts/extract_ops.py` finds the site's GraphQL
+operations in its JavaScript bundles:
 
 ```sh
 uv run python scripts/extract_ops.py               # list operations
 uv run python scripts/extract_ops.py --diff ops.json  # non-zero exit on drift
 ```
 
-It also reports root fields the bundles reference but that appear in no parsed
-operation — queries assigned to minified constants, which the regex cannot see.
-`getTrainScheduleStationsRailForDV` is one such, and the integration depends on
-it, so do not assume the named-operation list is complete.
+It also reports root fields that the bundles use but that are in no operation
+that it can read. These are queries stored in short, renamed constants, which
+its regular expression cannot find. `getTrainScheduleStationsRailForDV` is one
+of these, and the integration needs it. So do not assume that the list of
+named operations is complete.
 
-## Fixtures are evidence, not scaffolding
+## Fixtures are evidence
 
-`tests/fixtures/raildata/` was recorded 2026-09-14 21:27 EDT against the
-production RailData API, every call within the same minute, so the New York
-board and the vehicle feed describe one instant: train 3889 posted on track 3
-and standing on circuit `AA-A190TK`, which decodes to 3. That pair is the
-regression guard for the decoder. `station_msg.json` is mostly assembled from
-the API documentation's own examples, because the live feed was empty at the
-time; the one real message it carried forty minutes later is appended.
+We recorded `tests/fixtures/raildata/` on 2026-09-14 at 21:27 EDT from the
+production RailData API. All calls were made in the same minute, so the New
+York board and the vehicle feed show the same moment. The board showed train
+3889 on track 3, and the vehicle feed showed it on track section
+`AA-A190TK`, which decodes to track 3. This pair is the test that guards the
+decoder. Most of `station_msg.json` comes from the examples in the API
+documentation, because the live feed was empty at that time. The one real
+message that came forty minutes later is at the end.
 
+`tests/fixtures/` holds the responses to all queries, recorded in the same
+minute during a live disruption on the Morris & Essex lines on 2026-08-03.
+Because they come from the same minute, the tests can compare the two feeds
+from start to end.
 
-`tests/fixtures/` holds a coherent capture taken during a live Morris & Essex
-disruption on 2026-08-03 — every query issued within the same minute, so
-cross-feed correlation can be tested end to end.
+The fixtures exist to prove one fact: **each feed has problems that the other
+does not show.** The alerts named trains `309, 6311, 6324, 6607`. At the same
+time, the board showed `6320` and `6311` as cancelled. Train `6320` was
+cancelled on the board and was not in the alert feed.
 
-The set exists to pin one specific fact: **neither feed is a superset of the
-other.** Alerts named trains `309, 6311, 6324, 6607`; the board simultaneously
-showed `6320` and `6311` cancelled. Train `6320` was cancelled on the board and
-absent from the alert feed entirely.
+The integration exists to compare the two feeds. If it did not, a `rest:`
+sensor would be enough. **If a change stops the disruption binary sensor from
+turning on for `6320` with these fixtures, the change breaks the main purpose
+of the integration.** Do not change the test to make it pass.
 
-Correlating the two is the reason this integration exists rather than a
-`rest:` sensor. **If a change stops the disruption binary sensor firing on
-`6320` from these fixtures, that is a regression in the core purpose**, not a
-test that needs updating.
+Do not record these fixtures again to make a test pass.
 
-Do not regenerate these fixtures to make a test pass.
+## Problems that this API causes
 
-## Traps this API sets
-
-- **Take station names from `getTrainScheduleStationsRailForDV` and use them
-  verbatim.** Its titles are the one vocabulary both the board and the trip
-  planner accept. Never synthesize a name: most titles end in `Station` or
-  `Terminal`, but `MetLife Stadium` and `Penn Station New York` do not.
-- **That list has alias rows, so `title` is not a key.** 177 rows describe 167
-  stations — New York Penn appears three times. Dedupe by `pentaStationID`,
-  which is also the stable identity for unique IDs. SPEC §3.5.
-- **Outside that list, tolerance varies per station and per consumer.** The
-  board fuzzy-matches; the planner does not, and inconsistently — `Hoboken`,
-  `Hoboken Station` and `Hoboken Terminal` all work while bare `Short Hills`
-  fails. Never infer a rule from a station that happens to work.
-- **A wrong station name is indistinguishable from no service.** Both surface
-  as a generic "unable to find trips". This is the nastiest failure mode in the
-  API, and code that swallows it will be silent in exactly the case users
-  report.
-- **Line names are a fourth vocabulary, and the board's is useless.**
-  `lineAbbreviation` is `M&E`, matching neither the alert feed's `MNE` nor
-  `getTrainLines`. Correlate on the board's `line` *titles*, which match
-  `getTrainLines` exactly for twelve of thirteen lines — the exception being
-  `Morristown Line`. Unresolvable lines fail open. SPEC §6.4.
-- **The trip planner returns exactly 3 trips per call, always.** A single query
-  for Short Hills → NY Penn yields 4 trains; the real service day has 51.
-  Anything that needs the day's trains must page (SPEC §2.6). This was a bug in
-  the spec itself before it was caught — the `51 trains, not 4` assertion in
-  the tests is its regression guard.
-- **Only one-seat rides reach the board.** Transfer itineraries are real —
-  train `880` reads `Hoboken` yet reaches Penn ahead of the direct train
-  leaving 21 minutes later — but the board cannot say where you change or
-  that you must, so a row headsigned for somewhere you are not going is
-  worse than a missing row. 23 direct trains a day for Short Hills to Penn,
-  against 18 more reachable only by changing. Fails open where nothing runs
-  direct, so a branch-to-branch pair shows connections rather than an empty
-  board. SPEC §2.7.
-- **"Direct" is not `len(train_ids) == 1`.** That counts rail legs only, so a
-  train to Hoboken continuing by PATH looks like a one-seat ride. Use
-  `has_transfer`, which is built on `transport_legs` and counts every leg you
-  ride.
-- **The planner will route you by bus and subway if you let it.** `travelMode`
-  is the one call parameter not copied from njtransit.com, which sends
-  `BCTLXR`. Send `C`: the other modes only buy itineraries §2.7 discards, and
-  with three itineraries per call each one costs a slot a direct train could
-  have had. 18 calls instead of 24, for more of what is wanted. SPEC §2.5.
-- **A trip's arrival is the itinerary's, not the last rail leg's.** They
-  differ whenever the journey continues by another mode, and the rail-leg
-  reading always flatters: it called a 1 hr 7 min journey 42 minutes. Reach
-  for `_terminal_time`, not `rail_legs[-1]`.
-- **The stop list spells statuses differently from the board.** It writes
-  `OnTime`; the board writes `on time`. Same field, same meaning, different
-  spelling -- caught only because a recorded fixture asserted the parse. Its
-  station names are a fourth vocabulary too: `Short Hills`, where the config
-  flow stores `Short Hills Station`.
-- **Train IDs are strings, not numbers.** Trenton's board carries Amtrak `A79`
-  and SEPTA services.
-- **Status casing is inconsistent** for the same semantic state — `Cancelled`
-  and `CANCELLED` both appear in a single response. Normalize
-  case-insensitively, keep the raw string, and degrade unknown values to
-  `UNKNOWN` rather than raising. The vocabulary is undocumented and assumed
-  incomplete.
-- **Times are bare wall-clock strings** with no date and no zone. Everything is
-  `America/New_York` with explicit midnight-rollover handling.
+- **Get station names from `getTrainScheduleStationsRailForDV` and use them
+  exactly.** The board and the trip planner both accept these names. Never make
+  a name yourself. Most names end in `Station` or `Terminal`, but
+  `MetLife Stadium` and `Penn Station New York` do not.
+- **That list has extra names for some stations, so `title` is not a unique
+  key.** 177 rows describe 167 stations. New York Penn is there three times.
+  Remove duplicates by `pentaStationID`. That value is also the stable value
+  for unique IDs. See SPEC §3.5.
+- **For names that are not in that list, each station and each query acts
+  differently.** The board accepts names that are almost correct. The planner
+  does not, and it is not consistent: `Hoboken`, `Hoboken Station` and
+  `Hoboken Terminal` all work, but `Short Hills` alone does not. Do not make a
+  rule from one station that works.
+- **A wrong station name looks the same as "no service".** Both give a general
+  "unable to find trips" error. This is the worst problem in the API. If code
+  hides this error, users get no message in exactly the case that they report.
+- **Line names are a fourth set of names, and the board's set is not useful.**
+  `lineAbbreviation` is `M&E`. This is not the same as `MNE` in the alert feed,
+  or the value in `getTrainLines`. Match on the `line` *titles* on the board.
+  These are the same as `getTrainLines` for twelve of thirteen lines; the
+  exception is `Morristown Line`. If the code cannot find a line, it keeps the
+  train. See SPEC §6.4.
+- **The trip planner always gives exactly 3 trips for each call.** One query
+  for Short Hills → NY Penn gives 4 trains. The real service day has 51. Code
+  that needs all of the day's trains must request page after page (SPEC §2.6).
+  The spec itself had this bug before we found it. The test that asserts
+  `51 trains, not 4` prevents it.
+- **The board shows only direct trains.** Trips with a change of train are
+  real. Train `880` shows `Hoboken` but gets to Penn before the direct train
+  that leaves 21 minutes later. But the board cannot tell you that you must
+  change, or where. A row that shows a different destination from yours is
+  worse than no row. Short Hills to Penn has 23 direct trains a day, and 18
+  more that need a change. If no direct train runs, the integration keeps the
+  trains that need a change. So a trip between two branches shows those trains
+  and not an empty board. See SPEC §2.7.
+- **A direct train is not `len(train_ids) == 1`.** That counts only rail legs.
+  A train to Hoboken that continues on PATH would look like a direct train.
+  Use `has_transfer`. It uses `transport_legs` and counts all parts of the trip.
+- **The planner can send you by bus and subway.** `travelMode` is the only call
+  parameter that is not the same as on njtransit.com. The site sends `BCTLXR`.
+  Send `C`. The other modes give only trips that §2.7 removes. Each call gives
+  only three trips, so each of those trips takes the place of a direct train.
+  With `C`, the code makes 18 calls and not 24, and gets more of the trains it
+  needs. See SPEC §2.5.
+- **The arrival time of a trip is the time for the whole trip, not for the last
+  rail leg.** They are different when the trip continues by a different mode.
+  The time of the last rail leg is always too early: it showed a 1 hr 7 min
+  trip as 42 minutes. Use `_terminal_time`, not `rail_legs[-1]`.
+- **The stop list writes statuses differently from the board.** It writes
+  `OnTime`; the board writes `on time`. It is the same field with the same
+  meaning. We found this only because a test with a recorded fixture checked
+  the parsed value. Its station names are also different: `Short Hills`, where
+  the config flow stores `Short Hills Station`.
+- **Train IDs are strings, not numbers.** Trenton's board includes Amtrak `A79`
+  and SEPTA trains.
+- **Status values do not use the same case.** `Cancelled` and `CANCELLED`
+  both occur in one response for the same state. Compare without case, keep
+  the original string, and use `UNKNOWN` for a value that you do not know. Do
+  not raise an error. The list of values is not documented, and we assume that
+  it is not complete.
+- **Times are clock times as text**, with no date and no time zone. All times
+  are `America/New_York`, and the code must handle trips that go past
+  midnight.
 
 ## Brand images
 
-`custom_components/njtransit/brand/` holds the icons Home Assistant serves for
-this integration. They are generated, not hand-drawn:
+`custom_components/njtransit/brand/` holds the icons that Home Assistant shows
+for this integration. A script makes them; nobody draws them by hand:
 
 ```sh
 uv run python scripts/generate_brand.py
 ```
 
-The artwork is **NJ Transit's official mark**, by the maintainer's choice, to
-identify the service. `scripts/njtransit_mark.svg` is an unmodified copy of the
-one njtransit.com serves; do not redraw or restyle it. It is their trademark
-and this integration is unaffiliated, so keep the README's disclaimer saying
-both. There is no `logo.png`: Home Assistant falls back to the icon.
+The image is **NJ Transit's official logo**. The maintainer chose it to
+identify the service. `scripts/njtransit_mark.svg` is an unchanged copy of the
+one that njtransit.com serves. Do not draw it again or change its style. It is
+NJ Transit's trademark, and this integration is not affiliated with NJ
+Transit. Keep the disclaimer in the README that says both of these things.
+There is no `logo.png`, so Home Assistant uses the icon.
 
 ## Releases
 
-Publishing a GitHub release is the whole process. `release.yml` stamps the tag
-into `manifest.json`, zips `custom_components/njtransit/` into
-`njtransit.zip`, and attaches it -- that asset is what HACS downloads, named
-by `hacs.json`.
+To make a release, publish a GitHub release. That is all. `release.yml` writes
+the tag into `manifest.json`, puts `custom_components/njtransit/` into
+`njtransit.zip`, and attaches the file to the release. HACS downloads that
+file. `hacs.json` gives its name.
 
-If an upload ever fails, the release is left published with no asset -- a
-broken install for everyone, and invisible until someone tries. Re-run the
-workflow manually against the existing tag rather than deleting and re-cutting
-the release:
+If an upload fails, the release stays published with no file. Then nobody can
+install it, and nobody knows until someone tries. Do not delete the release
+and make it again. Run the workflow again manually for the same tag:
 
 ```sh
 gh workflow run release.yml -f tag=2026.8.0
 ```
 
-The upload is idempotent, and the final step fails loudly if the asset is not
-attached afterwards.
+You can run the upload more than one time with no problem. The last step fails
+with an error if the file is not attached after the upload.
 
-**Do not put a real version in `manifest.json`.** It carries the
-`0000.0.0` placeholder deliberately, and the release workflow refuses to run
-if that is missing, so a stale hand-edited version can never ship.
-`tests/test_packaging.py` guards this and the other packaging invariants, so
-they fail in the pull request rather than after a tag exists.
+**Do not put a real version in `manifest.json`.** It has the `0000.0.0`
+placeholder on purpose. The release workflow does not run if the placeholder is
+not there, so an old version that someone typed by hand can never be released.
+`tests/test_packaging.py` checks this and the other packaging rules. So these
+problems fail in the pull request, not after a tag exists.
 
-Release notes are drafted by release-drafter from merged pull requests, and
-labels come from the Conventional Commits prefix in the PR title -- `feat:`
-lands under new features, `fix:` under bug fixes. That is another reason to
-get the prefix right.
+release-drafter writes the release notes from merged pull requests. It adds
+labels from the Conventional Commits prefix in the pull request title: `feat:`
+goes under new features, and `fix:` goes under bug fixes. This is another
+reason to use the correct prefix.
 
-**Labels affect the changelog section only, never the version.** Every release
-is a patch bump. Mapping `enhancement` onto a minor bump the way a semver
-project would means a `feat:` merged in August proposes `2026.9.0` -- a
-September release, in August -- because in CalVer the minor position is the
-month. `.github/release-drafter.yml` therefore has no major/minor label
-mapping, and restoring one is not the fix for anything.
+**Labels change only the section of the changelog, never the version.** Each
+release increases the patch number. In a semver project, `enhancement` would
+increase the minor number. But in CalVer the minor number is the month. So a
+`feat:` merged in August would give `2026.9.0`: a September release, in August.
+For this reason, `.github/release-drafter.yml` does not map labels to major or
+minor versions. Do not add that mapping again to fix a problem.
 
-The autolabeler runs as its **own job** on `pull_request`. The combined
-workflow silently never labelled anything: on a pull request the top-level
-action gets `refs/pull/N/merge`, an ephemeral merge commit, so it forces
-dry-run -- and dry-run suppresses label writes along with release writes. If
-merged pull requests start arriving unlabelled again, check for
-`forcing dry-run mode` in the Release Drafter log rather than the config.
+The autolabeler runs as a **separate job** on `pull_request`. When it was part
+of the same workflow, it never added a label and gave no error. On a pull
+request, the main action gets `refs/pull/N/merge`, which is a temporary merge
+commit. So the action always runs in dry-run mode, and dry-run mode writes no
+labels and no releases. If merged pull requests have no labels again, look for
+`forcing dry-run mode` in the Release Drafter log. Do not look at the
+configuration first.
 
-**Tags are bare CalVer: `2026.8.0`, no `v` prefix.** This matches ha-pitboss
-and pyschlage, and Home Assistant's own scheme.
+**Tags are CalVer with no prefix: `2026.8.0`, not `v2026.8.0`.** ha-pitboss,
+pyschlage and Home Assistant use the same format.
 
-The draft numbers itself. release-drafter on its own can only bump a position
-on the previous tag, so it proposed `2026.9.4` in November; instead the
-workflow runs `scripts/next_calver.py`, which gives this month's `.0` or the
-next patch, and passes that as the action's `version` input. A scheduled run
-on the 1st of each month re-numbers a draft that no merge has touched since
-the month turned. The month is New York's. If a draft ever proposes something
-that is not this year.month, check that run's log rather than retagging by
-hand -- the step fails loudly if it cannot read the latest release.
+The workflow sets the version number of the draft. release-drafter can only
+increase one number of the last tag, so in November it gave `2026.9.4`. So the
+workflow runs `scripts/next_calver.py`, which gives `.0` for this month or the
+next patch number. It gives that value to the action as the `version` input.
+On the 1st of each month, a scheduled run sets a new number on a draft that no
+merge has changed since the month started. The month is the month in New York.
+If a draft gives a version that is not this year and month, look at the log of
+that run. Do not change the tag by hand. The step fails with an error if it
+cannot read the latest release.
 
-The release workflow strips a leading `v` before stamping the manifest, so a
-`v`-prefixed tag would still produce a clean version. That is insurance
-against a slip, not an invitation to change the convention.
+The release workflow removes a `v` at the start of a tag before it writes the
+manifest. So a tag with a `v` still gives a correct version. This is
+protection against a mistake. It does not mean that you can change the format.
 
 ## Layering
 
-`custom_components/njtransit/api/` must not import `homeassistant`. It takes an
-injected `aiohttp.ClientSession` and raises its own exceptions.
+`custom_components/njtransit/api/` must not import `homeassistant`. It uses an
+`aiohttp.ClientSession` that the caller gives it, and it raises its own
+exceptions.
 
-The client is bundled rather than published to PyPI. **This integration is not
-targeting Home Assistant Core**, so the packaging rule that would force `api/`
-into a separate PyPI package does not apply.
+The client is part of this repository and is not published to PyPI. **This
+integration is not for Home Assistant Core.** So the Core rule that would put
+`api/` in a separate PyPI package does not apply.
 
-The boundary stays anyway, and the test enforcing it stays. It is worth having
-on its own merits — it keeps the reverse-engineered API surface testable
-without a Home Assistant fixture, and it is the reason the traps in this file
-can be verified against the live endpoint by a standalone script. If it fails,
-do not add an exemption.
+We keep the separation and the test that checks it anyway, because they are
+useful:
 
-**Not submitting to core is not a lower quality bar.** Hold to what core would
-ask for: full type coverage, a config flow with no YAML path, unique IDs on
-every entity, no I/O in properties, translated strings, diagnostics, and tests
-that would survive a core review. The reason to skip core is that the endpoint
-is private and undocumented, not that the code should be looser.
+- You can test the API code without a Home Assistant fixture.
+- A standalone script can check the problems listed in this file against the
+  live endpoint.
+
+If the test fails, do not add an exception.
+
+**This integration is not for Core, but the quality must be the same as for
+Core.** Do what Core requires: full type annotations, a config flow with no
+YAML, unique IDs on all entities, no I/O in properties, translated strings,
+diagnostics, and tests that would pass a Core review. We do not submit to Core
+because the endpoint is private and not documented. That is not a reason for
+lower quality.
 
 ## Before committing
 
-Run the same checks CI runs, and make sure all three pass:
+Run the same checks that CI runs, and make sure that all of them pass:
 
 ```sh
 uv run coverage run -m pytest
@@ -267,65 +286,73 @@ uv run ruff format --check .
 uv run mypy .
 ```
 
-`ruff format --check` is easy to skip because `ruff check` passes without it —
-CI runs both in the same step, so skipping it fails the pull request on a
-line-length reflow with everything else green.
+It is easy to forget `ruff format --check`, because `ruff check` passes
+without it. CI runs both in the same step. If you do not run it, the pull
+request fails because of a line-length change, and all other checks pass.
 
-`./scripts/mutation_check.sh` breaks one real behaviour at a time and checks
-the suite notices. It is not part of CI and is not a routine step -- run it
-after changing behaviour in `event.py`, `coordinator.py`, `binary_sensor.py`,
-`api/circuits.py`, the Live Activity blueprint, or the card. Card mutations
-are judged by vitest rather than pytest, via `run_card`; running the wrong
-suite against a broken card passes and reads as a gap in the Python tests. Every gap it has found so
-far was a fully covered line sitting under a test that could not fail:
-`pick_favorite` never once matched a favourite, and the direct-only trip filter
-was asserted only as "some trains resolved". A SKIP means a pattern went stale
-and the entry needs rewriting.
+`./scripts/mutation_check.sh` breaks one real behavior at a time and checks
+that the tests find the problem. It is not part of CI, and you do not run it
+for each change. Run it after you change the behavior in `event.py`,
+`coordinator.py`, `binary_sensor.py`, `api/circuits.py`, the Live Activity
+blueprint, or the card. vitest checks the card changes, not pytest. The script
+uses `run_card` for them. If you run the wrong test suite on a broken card, it
+passes, and it looks like a missing Python test.
 
-**Blueprints are tested too, and they have to be.**
+Each problem that this script has found was a line that tests ran, but under a
+test that could not fail. For example, `pick_favorite` never matched a
+favorite train, and the test for the direct-only trip filter checked only that
+"some trains resolved". A SKIP means that a pattern no longer matches the
+code, and the entry must be written again.
+
+**We test the blueprints too, and we must.**
 `tests/test_blueprint_live_activity.py` and `tests/test_blueprint_disruption.py`
-copy the real blueprint into the test config, build an automation from it and
-drive it, asserting on what reaches a mocked notify service. Every
-blueprint bug this repository has had was invisible to the Python suite and
-visible on a phone -- a countdown to a cancelled train, a notification on a day
-off, `as_timestamp` raising on `unknown`. None of that is logic the integration
-owns, so no amount of testing the integration would have found it.
+copy the real blueprint into the test configuration, make an automation from
+it, and run it. They check what the automation sends to a mock notify service.
+None of the Python tests found any of the blueprint bugs in this repository.
+All of them were visible on a phone: a countdown to a cancelled train, a
+notification on a day off, and `as_timestamp` raising an error on `unknown`.
+The integration does not own that logic, so tests of the integration could not
+find these bugs.
 
-Two things that harness needs. Set an `expected_lingering_timers` fixture,
-because the Live Activity blueprint's five-minute refresh is a real registered
-timer rather than a leak. And filter `clear_notification` out of the recorded
-calls before asserting nothing was sent -- it fires on every quiet poll, so
-counting it makes "sent nothing" unassertable.
+These tests need two things:
 
-**The analysis tool is tested too.** `tests/test_analysis_models.py` covers the
-models and, more importantly, `score()` -- which was split out of `evaluate()`
-precisely so the leave-one-day-out split could be asserted rather than trusted.
-Its failure mode is not a crash but a number that looks like a result: an early
-version handed each model the day it was being scored on and `m2 by
-train+weekday` reported 100% top-1, which is indistinguishable from success on
-the printed table.
+- Set an `expected_lingering_timers` fixture. The Live Activity blueprint's
+  five-minute refresh is a real timer, not a leak.
+- Remove `clear_notification` from the recorded calls before you assert that
+  nothing was sent. It runs at each poll that has no change, so if you count
+  it, you cannot assert "sent nothing".
 
-Note the shape a leakage test needs. m4 falls back to its unfiltered ranking
-when exclusion empties the list, so a fixture where the train has one candidate
-track cannot tell a leak from correct behaviour -- the fallback rescues both.
-Give it two.
+**We test the analysis tool too.** `tests/test_analysis_models.py` tests the
+models and, most importantly, `score()`. We moved `score()` out of
+`evaluate()` so that a test can check the leave-one-day-out split. When this
+code is wrong, it does not crash. It gives a number that looks like a real
+result. An early version gave each model the day that it was scored on, and
+`m2 by train+weekday` showed 100% top-1. On the printed table, that looks the
+same as a correct result.
 
-**The example dashboard is tested too.** Lovelace has no load-and-drive path,
-so `tests/test_dashboard.py` lifts each card out of the YAML and puts it
-through Home Assistant's own template engine against states set by hand. These
-cards are pure rendering and every bug they have had was a rendering bug, so
-that is enough.
+Make a leakage test like this: m4 uses its full ranking when the exclusion
+removes all items from the list. So if the train has only one possible track
+in the fixture, the test cannot tell a leak from correct behavior, because the
+full ranking gives the correct answer in both cases. Give the train two
+possible tracks.
 
-Cards are found by a signature in their content rather than by index, so
-reordering the dashboard cannot silently point a test at a different card. One
-test asserts the two commutes are identical apart from the prefix, because
-nothing else makes a fix land in both -- and one asserts the dashboard's overdue
-threshold still matches `TRACK_OVERDUE_LEAD`, because nothing else links those
-two numbers and the constant has moved once already.
+**We test the example dashboard too.** You cannot load and run a Lovelace
+dashboard in a test. So `tests/test_dashboard.py` takes each card from the
+YAML and renders it with Home Assistant's template engine, against states that
+the test sets. These cards only render data, and all of their bugs were
+rendering bugs, so this is enough.
 
-**The Lovelace card is a second toolchain.** `frontend/` holds TypeScript and
-Lit; `custom_components/njtransit/frontend/njtransit-card.js` is the built
-bundle, and it is **committed**, because HACS copies files and runs nothing.
+The tests find cards by text in their content, not by position. So if
+someone changes the order of the dashboard, a test cannot test a different
+card without an error. One test asserts that the two commutes are the same
+except for the prefix, because nothing else makes sure that a fix goes into
+both. Another test asserts that the dashboard's overdue threshold is the same
+as `TRACK_OVERDUE_LEAD`. Nothing else connects these two numbers, and the
+constant has moved one time already.
+
+**The Lovelace card uses a second set of tools.** `frontend/` holds TypeScript
+and Lit. `custom_components/njtransit/frontend/njtransit-card.js` is the built
+bundle. It is **committed**, because HACS copies files and runs no build.
 
 ```sh
 cd frontend
@@ -335,73 +362,80 @@ npm test          # vitest, jsdom
 npm run build     # rewrites the committed bundle
 ```
 
-Edit the card and forget the build and you ship the old behaviour with no
-Python consequence at all, so CI rebuilds and fails on a diff. Run
-`npm run build` and commit the result in the same change as the source.
+If you change the card but do not build it, the old card is released, and no
+Python test fails. So CI builds the card again and fails if the result is
+different. Run `npm run build` and commit the result in the same change as the
+source.
 
-The card is served by `frontend.py` rather than published as a separate HACS
-plugin repository. HACS installs one category per repository, so a plugin
-would be a second thing to install, a second thing to update, and a version
-that can silently disagree with the entity attributes it reads. That choice is
-why the manifest declares `frontend` and `http`, and why `requirements.txt`
-pins `home-assistant-frontend` — `pytest-homeassistant`
-leaves it out, and without it every test that sets up an entry fails on `No
-module named 'hass_frontend'`.
+`frontend.py` serves the card. The card is not a separate HACS plugin
+repository. HACS installs one category for each repository, so a plugin would
+be a second thing to install and update. Its version could also be different
+from the entity attributes that it reads, with no warning. Because of this, the
+manifest declares `frontend` and `http`, and `requirements.txt` pins
+`home-assistant-frontend`. `pytest-homeassistant` does not include that
+package. Without it, each test that sets up an entry fails with
+`No module named 'hass_frontend'`.
 
-`TRACK_OVERDUE_MINUTES` in `frontend/src/pills.ts` must equal the
-integration's `TRACK_OVERDUE_LEAD`; `tests/test_frontend.py` reads the
-TypeScript source and fails if they drift.
+`TRACK_OVERDUE_MINUTES` in `frontend/src/pills.ts` must be the same as the
+integration's `TRACK_OVERDUE_LEAD`. `tests/test_frontend.py` reads the
+TypeScript source and fails if they are different.
 
-**vitest cannot see the styling, so check it in a browser.** jsdom does not
-compute `color-mix`, so nothing in the suite can tell you a pill is
-unreadable. Render the card against hand-built states in a real page —
-serve the built bundle, stub `ha-card` with `display: block` and a background
-(page CSS cannot reach into the card's shadow root), and put a light and a
-dark wrapper side by side. Both bugs the card has had were found this way and
-by nothing else: a cancelled train being told its track was "not posted yet",
-and an amber pill at 3.33:1.
+**vitest cannot see the styles, so check them in a browser.** jsdom does not
+calculate `color-mix`, so no test can find a label that is difficult to read.
+Show the card with states that you make by hand in a real page:
 
-Contrast is measurable from the page and worth measuring rather than eyeing.
-Computed styles come back as `oklab(...)` once the sheet mixes in oklab, so a
-naive `rgb()` parser silently returns the same number for every element —
-which reads as "all fine". Convert oklab to linear sRGB, composite the
-translucent tint over the card background, and take the ratio there. The
-`--ink` percentages in the stylesheet are the output of doing that, not
-preferences.
+- Serve the built bundle.
+- Replace `ha-card` with an element that has `display: block` and a
+  background. (Page CSS cannot change the inside of the card's shadow root.)
+- Put a light wrapper and a dark wrapper next to each other.
 
-**Never write `\d` in a Jinja regex.** Jinja decodes string literals with
-`unicode-escape`, so `'(\d+)'` raises "invalid escape sequence ... will not
-work in the future". The disruption blueprint carried that for weeks: its
-lateness debouncing would have quietly stopped matching on some future Python
-and gone back to announcing on every poll. Use `[0-9]`, which needs no escape.
-The suite turns deprecations into errors, which is what surfaces this. That is
-set in `tests/conftest.py`; passing `-W error::DeprecationWarning` instead stops
-pytest from starting, on deprecations Home Assistant raises as it is imported.
+This is the only way that we found the two bugs that the card has had: a
+cancelled train that showed "not posted yet" for its track, and an amber label
+with a contrast of 3.33:1.
 
-`uv run pytest` alone is fine for quick iteration, but run the coverage
-variant before finishing — CI enforces the gate, and new code without tests
-fails there rather than here.
+You can measure the contrast from the page, and you should measure it. Do not
+only look at it. After the stylesheet mixes colors in oklab, the computed
+styles are `oklab(...)` values. A simple `rgb()` parser then gives the same
+number for all elements with no error, and that looks like "all correct".
+Convert oklab to linear sRGB, put the transparent color on top of the card
+background, and calculate the ratio from that. The `--ink` percentages in the
+stylesheet come from these calculations. Nobody chose them by preference.
 
-Run `mypy .`, not `mypy custom_components/njtransit` — CI checks the whole
-tree, and errors in `tests/` are easy to miss otherwise.
+**Never write `\d` in a Jinja regular expression.** Jinja decodes string
+literals with `unicode-escape`, so `'(\d+)'` raises "invalid escape sequence
+... will not work in the future". The disruption blueprint had this problem for
+weeks. On a future Python version, its lateness check would stop matching with
+no error, and it would announce the delay at each poll again. Use `[0-9]`,
+which needs no escape. The test suite makes deprecation warnings into errors,
+which is how this problem became visible. `tests/conftest.py` sets this. If
+you use `-W error::DeprecationWarning` instead, pytest does not start, because
+Home Assistant raises deprecation warnings when you import it.
 
-`tests/test_snapshots.py` freezes every entity's state and attributes against
-the recorded capture, which is what catches an entity quietly disappearing or
-an attribute being renamed. Update it deliberately, never to make a build go
-green:
+You can use `uv run pytest` alone when you work quickly. But run the coverage
+command before you finish. CI enforces the coverage limit, so new code without
+tests fails there and not on your computer.
+
+Run `mypy .`, not `mypy custom_components/njtransit`. CI checks the whole tree,
+and otherwise it is easy to miss errors in `tests/`.
+
+`tests/test_snapshots.py` records the state and attributes of all entities
+with the recorded data. This test finds an entity that disappears or an
+attribute that has a new name. Update it only when you intend to, never only to
+make a build pass:
 
 ```sh
 uv run pytest tests/test_snapshots.py --snapshot-update
 ```
 
-A snapshot diff is a behaviour change. Read it before accepting it — if you
+A snapshot diff is a change in behavior. Read it before you accept it. If you
 cannot explain a line of the diff, that line is the bug.
 
 ## Commit / PR conventions
 
-- Commit subjects and PR titles follow Conventional Commits: `feat(api): ...`,
-  `fix(sensor): ...`, `docs: ...`, `test: ...`, `ci: ...`.
-- Keep PRs well-scoped — one logical change per PR rather than bundling
-  unrelated fixes together, even when doing a broader sweep.
-- When a change contradicts something in SPEC.md, update SPEC.md in the same
-  PR. A spec that disagrees with the code is worse than no spec.
+- Commit subjects and pull request titles use Conventional Commits:
+  `feat(api): ...`, `fix(sensor): ...`, `docs: ...`, `test: ...`, `ci: ...`.
+- Keep each pull request small: one change for each pull request. Do not put
+  fixes that are not related into one pull request, also when you make many
+  changes.
+- When a change does not agree with SPEC.md, update SPEC.md in the same pull
+  request. A spec that does not agree with the code is worse than no spec.

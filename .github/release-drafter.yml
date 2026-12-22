@@ -20,13 +20,13 @@ categories:
       labels:
         - dependencies
 
-# Labels drive the changelog sections above, and are applied from the
-# Conventional Commits prefix this repo already requires rather than by hand.
-# A PR titled `feat(sensor): ...` lands under "New features" without anyone
-# remembering to label it.
+# Labels select the changelog sections above. The autolabeler adds them from
+# the Conventional Commits prefix that this repository already requires, so
+# nobody adds them by hand. A PR with the title `feat(sensor): ...` goes under
+# "New features", and nobody must remember to add a label.
 #
-# The autolabeler only writes labels when it runs as its own job on a
-# pull_request event -- see the comment in workflows/release-drafter.yml.
+# The autolabeler writes labels only when it runs as a separate job on a
+# pull_request event. See the comment in workflows/release-drafter.yml.
 autolabeler:
   - label: breaking
     title:
@@ -41,18 +41,18 @@ autolabeler:
     title:
       - '/^(build|chore)\(deps\)/'
 
-# The version is not resolved here. Tags are CalVer -- year.month.patch --
-# and this action can only bump a semver position on the previous tag, which
-# rolls neither the year nor the month. `scripts/next_calver.py` works the
-# number out in the workflow and passes it as the action's `version` input,
-# which overrides anything resolved below.
+# This file does not set the version. Tags are CalVer (year.month.patch), and
+# this action can only increase one semver number of the last tag. It cannot
+# change the year or the month. `scripts/next_calver.py` calculates the number
+# in the workflow and gives it to the action's `version` input, which replaces
+# all values calculated below.
 #
-# The resolver stays at patch so that, if the input were ever dropped, the
-# draft would at least propose the same month's next patch rather than a
-# label-driven minor bump: in CalVer the "minor" position is the month, and
-# mapping `enhancement` onto it means a `feat:` merged in August proposes
-# 2026.9.0, a September release in August. Breaking changes still get their
-# own changelog section above; CalVer does not encode compatibility.
+# The resolver stays at patch. So if the input were removed, the draft would
+# give the next patch of the same month, and not a minor increase from a
+# label. In CalVer, the "minor" number is the month. If `enhancement` mapped
+# to it, a `feat:` merged in August would give 2026.9.0: a September release
+# in August. Breaking changes still have their own changelog section above.
+# CalVer does not show compatibility.
 version-resolver:
   default: patch
 

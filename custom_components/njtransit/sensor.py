@@ -52,12 +52,12 @@ async def async_setup_entry(
 
 
 class DepartureSensor(NJTransitEntity, SensorEntity):
-    """When the Nth usable train leaves.
+    """The departure time of the Nth usable train.
 
-    "Usable" means it serves the configured destination, so the index is
-    stable in a way a raw board index is not: ``departure_2`` is always the
-    second train you could actually take, not whatever happens to be second on
-    the screen.
+    "Usable" means that the train goes to the configured destination. So the
+    number always means the same thing, which is not true for a row number on
+    the board: ``departure_2`` is always the second train that you can take,
+    not the second row on the screen.
     """
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
@@ -76,8 +76,8 @@ class DepartureSensor(NJTransitEntity, SensorEntity):
     def native_value(self) -> datetime | None:
         """Return the scheduled departure.
 
-        ``None`` when no more trains run tonight. That is unknown, not
-        unavailable -- the integration is working, there simply is no train.
+        ``None`` when no more trains run tonight. The state is then unknown,
+        not unavailable: the integration works, but there is no train.
         """
         departures = self.departures
         if self._index >= len(departures):
@@ -103,9 +103,9 @@ def _details(
 ) -> dict[str, Any]:
     """Return the attribute payload for one departure.
 
-    Shared so the favourite sensor reports exactly what the numbered
-    departure sensors do -- an automation should not have to care which
-    entity it read a train from.
+    The favorite sensor and the numbered departure sensors share this
+    function, so they report the same attributes. An automation can then
+    read a train from either entity.
     """
     return {
         "train_id": departure.train_id,
@@ -138,16 +138,16 @@ def _details(
 
 
 class FavoriteDepartureSensor(NJTransitEntity, SensorEntity):
-    """When the next train you actually catch leaves.
+    """The departure time of the next train that you usually take.
 
-    Distinct from ``next_departure``, which is whichever usable train is
-    soonest. Someone with a fixed routine cares about *their* train, and a
-    lock-screen countdown for a service they were never going to board is
-    noise.
+    This is different from ``next_departure``, which is the next usable
+    train. A person who takes the same train each day wants to know about
+    *their* train. A Lock Screen countdown for a train that they were not
+    going to take is not useful.
 
-    ``None`` when no favourite runs again today, and when no favourites are
-    configured at all -- an empty list means "not using this", not "every
-    train qualifies".
+    ``None`` when no favorite train runs again today, and when there are no
+    favorite trains. An empty list means "do not use this feature". It does
+    not mean "all trains are favorites".
     """
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
@@ -159,7 +159,7 @@ class FavoriteDepartureSensor(NJTransitEntity, SensorEntity):
 
     @property
     def _next(self) -> Departure | None:
-        """Return the soonest upcoming favourite, if any."""
+        """Return the next favorite train, if there is one."""
         if not self.favorites:
             return None
         return next(
@@ -169,23 +169,24 @@ class FavoriteDepartureSensor(NJTransitEntity, SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
-        """Return the scheduled departure of the next favourite."""
+        """Return the scheduled departure of the next favorite train."""
         departure = self._next
         return departure.scheduled if departure else None
 
     @property
     def _commute(self) -> dict[str, Any]:
-        """Return facts about the commute rather than about one departure.
+        """Return facts about the commute, not about one departure.
 
-        `favorites` was already here for the same reason: this is the entity an
-        automation is pointed at, so it is where anything the automation needs
-        about the commute as a whole has to be readable.
+        `favorites` is here for the same reason. Automations use this entity,
+        so all data that an automation needs about the whole commute must be
+        here.
 
-        The coordinates are what let a countdown be suppressed when you are
-        nowhere near the station it is counting down to. They are absent rather
-        than zeroed when unknown -- `0, 0` is a real place in the Atlantic, and
-        a distance measured against it would be silently enormous, which reads
-        as "you are never close enough" rather than "this is not known".
+        With the coordinates, an automation can stop a countdown when you are
+        far from the station. When they are not known, the attributes are not
+        there; they are not set to zero. `0, 0` is a real place in the
+        Atlantic. A distance from it would be very large, with no error, and
+        that would mean "you are never near enough", not "this is not
+        known".
         """
         commute: dict[str, Any] = {"favorites": sorted(self.favorites)}
         coordinates = self.runtime.origin_coordinates
@@ -196,7 +197,7 @@ class FavoriteDepartureSensor(NJTransitEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the same details the numbered departure sensors report."""
+        """Return the same attributes as the numbered departure sensors."""
         departure = self._next
         if departure is None:
             return self._commute
@@ -207,15 +208,15 @@ class FavoriteDepartureSensor(NJTransitEntity, SensorEntity):
 
 
 class ProgressSensor(NJTransitEntity, SensorEntity):
-    """How far away your favourite train is, in stops.
+    """How many stops your favorite train is from your station.
 
-    The board says when a train is *due*. Only the stop list says where it
-    actually *is*, which is the difference between "the 7:33 is 4 late" and
-    "the 7:33 has just left Summit, one stop away".
+    The board tells you when a train is *due*. Only the stop list tells you
+    where the train *is now*. This is the difference between "the 7:33 is 4
+    minutes late" and "the 7:33 has just left Summit, one stop away".
 
-    Zero means this station is the next call -- the train is between the
-    previous stop and here. ``None`` when it has already passed, is not
-    running, or no favourite is close enough to be worth following.
+    Zero means that this station is the next stop: the train is between the
+    last stop and here. ``None`` when the train has already gone past, is not
+    running, or when no favorite train is near enough to follow.
     """
 
     _attr_native_unit_of_measurement = "stops"
@@ -224,23 +225,24 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
     def __init__(self, entry: NJTransitConfigEntry) -> None:
         """Initialize the sensor."""
         super().__init__(entry, "stops-away")
-        # The worst lateness seen on the run being followed, and which run it
-        # belongs to. Held because the evidence is destroyed as the journey
-        # goes: a stop is only visibly overdue while the train has not reached
-        # it, and the stop list carries no actual departure times. The moment
-        # a late stop flips to departed, the next stop is still in the future
-        # and a stateless estimate snaps back to "on time".
+        # The largest delay seen on the trip that the sensor follows, and the
+        # trip that it is for. The sensor keeps this value because the data
+        # disappears during the trip. A stop shows as late only before the
+        # train gets to it, and the stop list has no real departure times.
+        # When a late stop changes to departed, the next stop is still in the
+        # future, and an estimate from the current data only goes back to
+        # "on time".
         #
-        # That matters most on the longest leg. Newark Broad Street to New
-        # York Penn is 22 minutes of a morning run with no intermediate stop
-        # to be overdue for, so a train that arrived at Newark ten late would
-        # have spent the whole final approach claiming a punctual arrival --
-        # during exactly the stretch someone is deciding whether they will
-        # make a connection.
+        # This is most important on the longest part of the trip. Newark
+        # Broad Street to New York Penn is 22 minutes of a morning trip with
+        # no stop between them. So a train that got to Newark ten minutes
+        # late would show an on-time arrival for all of the last part of the
+        # trip. That is exactly when a rider decides if they can catch a
+        # connection.
         self._peak_late: tuple[str, int] | None = None
 
     async def async_added_to_hass(self) -> None:
-        """Also follow the progress coordinator, which polls separately."""
+        """Also listen to the progress coordinator, which polls separately."""
         await super().async_added_to_hass()
         self.async_on_remove(
             self.runtime.progress.async_add_listener(self._handle_progress_update)
@@ -248,7 +250,7 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
 
     @callback
     def _handle_progress_update(self) -> None:
-        """Note how late the train has ever looked, then write state."""
+        """Record the largest delay seen for the train, then write the state."""
         run = self.runtime.progress.data
         if run is None:
             self._peak_late = None
@@ -262,7 +264,7 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
         self._handle_coordinator_update()
 
     def _lateness(self, run: TrainRun, now: datetime) -> int | None:
-        """Return the worst lateness seen on this run, or what is visible now."""
+        """Return the largest delay seen on this trip, or the delay seen now."""
         observed = run.minutes_late(now)
         if self._peak_late is None or self._peak_late[0] != run.train_id:
             return observed
@@ -272,7 +274,7 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
 
     @property
     def native_value(self) -> int | None:
-        """Return how many stops out the train is from this origin."""
+        """Return how many stops the train is from this origin."""
         run = self.runtime.progress.data
         if run is None:
             return None
@@ -280,7 +282,7 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return where the train is and when it is due."""
+        """Return where the train is, and when it is due."""
         run = self.runtime.progress.data
         if run is None:
             return None
@@ -299,10 +301,10 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
         )
         to_destination = run.stops_until(destination) if destination else None
 
-        # Whether the journey has started. The origin falling behind the train
-        # is the only observable that says so -- and once it does, the
-        # departure board has already dropped this train, so everything below
-        # is the only account of it left.
+        # Whether the trip has started. The only data that shows this is that
+        # the train has gone past the origin. When that happens, the
+        # departure board has already removed the train, so the data below is
+        # the only data about it that is left.
         on_board = (
             destination is not None
             and run.stops_until(self.runtime.origin) is None
@@ -317,9 +319,8 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
             "due_at_destination": (
                 due_destination.isoformat() if due_destination else None
             ),
-            # Scheduled arrival moved by however late it is running. The
-            # schedule alone stops being an answer at exactly the moment
-            # someone starts asking.
+            # The scheduled arrival plus the delay. The schedule alone is not
+            # correct at exactly the time when riders want to know.
             "eta_at_destination": (
                 eta_destination.isoformat() if eta_destination else None
             ),
@@ -332,7 +333,7 @@ class ProgressSensor(NJTransitEntity, SensorEntity):
 
 
 class DelaySensor(NJTransitEntity, SensorEntity):
-    """How late the next usable train is running."""
+    """How late the next usable train is."""
 
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -347,9 +348,9 @@ class DelaySensor(NJTransitEntity, SensorEntity):
     def native_value(self) -> int | None:
         """Return minutes late.
 
-        ``None`` when the board has no realtime data for this train yet, which
-        is normal for departures more than about an hour out. Reporting zero
-        would claim the train is on time when nothing is actually known.
+        ``None`` when the board has no live data for this train yet. This is
+        normal for departures more than about an hour away. A value of zero
+        would say that the train is on time when nobody knows.
         """
         departures = self.departures
         if not departures:
@@ -366,13 +367,13 @@ class CrowdingSensor(NJTransitEntity, SensorEntity):
     def __init__(self, entry: NJTransitConfigEntry) -> None:
         """Initialize the sensor."""
         super().__init__(entry, "crowding")
-        # Set here rather than as a class attribute: SensorEntity declares
-        # this as an instance variable, so a ClassVar override fails mypy.
+        # Set here and not as a class attribute. SensorEntity declares this
+        # as an instance variable, so a ClassVar override fails mypy.
         self._attr_options = [level.value for level in CrowdLevel]
 
     @property
     def native_value(self) -> str | None:
-        """Return the worst crowding level across the consist."""
+        """Return the most crowded level of all the cars in the train."""
         departures = self.departures
         if not departures:
             return None
@@ -380,7 +381,7 @@ class CrowdingSensor(NJTransitEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return crowding by position, so "sit at the back" is answerable."""
+        """Return the crowding for each part of the train."""
         departures = self.departures
         if not departures or not departures[0].cars:
             return None
@@ -392,11 +393,11 @@ class CrowdingSensor(NJTransitEntity, SensorEntity):
 
 
 class AlertSensor(NJTransitEntity, SensorEntity):
-    """Service alerts for the lines this commute runs on.
+    """Service alerts for the lines that this commute uses.
 
-    Live incidents and planned advisories are separate entities, because they
-    want different reactions: one means leave now, the other means remember it
-    next weekend.
+    Live problems and planned advisories are separate entities, because you
+    react to them differently: for one you leave now, and for the other you
+    remember it for next weekend.
     """
 
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -410,11 +411,11 @@ class AlertSensor(NJTransitEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        """Require both the departure board and the alert feed to be healthy."""
+        """Return whether both the departure board and the alert feed work."""
         return super().available and self.runtime.status.last_update_success
 
     async def async_added_to_hass(self) -> None:
-        """Also follow the status feed, which is a different coordinator."""
+        """Also listen to the status feed, which is a different coordinator."""
         await super().async_added_to_hass()
         self.async_on_remove(
             self.runtime.status.async_add_listener(self._handle_status_update)
@@ -422,17 +423,17 @@ class AlertSensor(NJTransitEntity, SensorEntity):
 
     @callback
     def _handle_status_update(self) -> None:
-        """Refresh when the alert feed changes."""
+        """Update the state when the alert feed changes."""
         self.async_write_ha_state()
 
     @property
     def _line_codes(self) -> frozenset[str]:
-        """Return the alert-feed codes covering this commute's lines.
+        """Return the alert feed codes for the lines of this commute.
 
-        Empty means no line could be resolved, in which case every rail alert
-        is reported. Failing open is deliberate: a missed delay alert is worse
-        than a noisy one, and the line vocabularies do not line up cleanly
-        across feeds.
+        If the result is empty, the code could not find a line, and the
+        sensor reports all rail alerts. This is on purpose. A missed delay
+        alert is worse than an extra alert, and the line names in the feeds
+        do not match correctly.
         """
         board = self.coordinator.data
         if board is None:
@@ -445,7 +446,7 @@ class AlertSensor(NJTransitEntity, SensorEntity):
         )
 
     def _matching(self) -> list[SystemAlert]:
-        """Return the alerts relevant to this commute."""
+        """Return the alerts for this commute."""
         codes = self._line_codes
         return [
             alert
@@ -457,19 +458,19 @@ class AlertSensor(NJTransitEntity, SensorEntity):
 
     @property
     def native_value(self) -> int:
-        """Return how many alerts are current."""
+        """Return the number of alerts now."""
         return len(self._matching())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the alert text, and which of our trains it names."""
+        """Return the alert text, and the trains of this commute that it names."""
         matching = self._matching()
         named = {train_id for alert in matching for train_id in alert.train_ids}
         board = self.coordinator.data
-        # Both sides upper-cased before intersecting, the same convention
-        # favourite matching uses. `extract_train_ids` normalizes the alert
-        # side; the board side is normalized here because nothing guarantees
-        # upstream is consistent between the two feeds either.
+        # Change both sets to upper case before the intersection, as the
+        # favorite matching does. `extract_train_ids` changes the alert IDs.
+        # This code changes the board IDs, because nothing makes sure that
+        # the two feeds use the same case.
         ours = (
             {departure.train_id.upper() for departure in board.departures}
             if board

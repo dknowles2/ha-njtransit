@@ -5,18 +5,18 @@ import type {
   HomeAssistant,
 } from "./types.js";
 
-/** States that mean "there is no value here", as the YAML dashboard put it. */
+/** States that mean "there is no value here", as in the YAML dashboard. */
 const NOTHING = new Set(["unknown", "unavailable", "none", ""]);
 
-/** The most departure sensors the integration will ever create. */
+/** The maximum number of departure sensors that the integration makes. */
 const MAX_DEPARTURES = 10;
 
 export interface Commute {
   /** Departure sensors in board order: next first, then 2, 3, ... */
   departures: string[];
-  /** The next *favourite* departure, if the integration created one. */
+  /** The next *favorite* departure, if the integration made one. */
   favorite: string | null;
-  /** How far along the followed train is. */
+  /** How far the followed train has gone. */
   progress: string | null;
 }
 
@@ -24,25 +24,25 @@ function isNothing(state: string | undefined): boolean {
   return state === undefined || NOTHING.has(state);
 }
 
-/** Return the number at the end of `..._departure_7`, for ordering. */
+/** Return the number at the end of `..._departure_7`, for sorting. */
 function trailingIndex(entityId: string): number {
   const match = /_(\d+)$/.exec(entityId);
   return match ? Number(match[1]) : 0;
 }
 
 /**
- * Find a commute's other entities from any one of them.
+ * Find the other entities of a commute from one of them.
  *
- * The YAML dashboard did this by pasting a slugified commute name into every
- * card and rebuilding entity ids from it, which is why renaming an entity
- * broke the dashboard silently. Here the entity registry answers the same
- * question properly: the sensors share a device, and each says what it is
- * through its translation key.
+ * The YAML dashboard pasted the commute name into each card and made the
+ * entity IDs from it. So if you renamed an entity, the dashboard stopped
+ * working with no error. Here, the entity registry gives the correct answer:
+ * the sensors have the same device, and each one has a translation key that
+ * tells what it is.
  *
- * The prefix reconstruction survives as a fallback, because the registry is
- * only as good as what it was given -- an entity customised before this
- * integration set translation keys, or a `hass` object in a test, may carry
- * no registry entry at all.
+ * If the registry fails, the code still makes the IDs from the prefix. The
+ * registry can only give what it has. An entity that was changed before this
+ * integration set translation keys, or a `hass` object in a test, can have no
+ * registry entry.
  */
 export function resolveCommute(
   hass: HomeAssistant,
@@ -51,9 +51,9 @@ export function resolveCommute(
   const byDevice = fromDevice(hass, entityId);
   const byPrefix = fromPrefix(hass, entityId);
 
-  // Prefer the registry, but not to the point of showing one train where the
-  // prefix can see three: a device that reports no numbered departures has
-  // told us nothing useful, whatever the reason.
+  // Use the registry first, but not if it shows one train and the prefix shows
+  // three. A device that has no numbered departures gives no useful data, for
+  // any reason.
   if (byDevice && byDevice.departures.length >= byPrefix.departures.length) {
     return byDevice;
   }
@@ -116,7 +116,7 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-/** Read one departure sensor, or null when it is not reporting a train. */
+/** Read one departure sensor. Return null when it does not show a train. */
 export function readDeparture(
   hass: HomeAssistant,
   entityId: string,
@@ -161,12 +161,12 @@ export function readDeparture(
 export type BoardStatus = "ok" | "missing" | "unavailable";
 
 /**
- * Distinguish an outage or misconfigured entity from a quiet overnight board.
+ * Tell an outage or a wrong entity from a board with no trains at night.
  *
- * `unknown` means the integration is healthy and no trains are scheduled in
- * the lookahead window. `unavailable` means the feed cannot be reached (or
- * RailData auth failed), and a missing state means the configured entity was
- * renamed or removed.
+ * `unknown` means that the integration works and no trains are scheduled in
+ * the lookahead window. `unavailable` means that the feed is not available (or
+ * RailData sign-in failed). A missing state means that the configured entity
+ * was renamed or removed.
  */
 export function boardStatus(
   hass: HomeAssistant,
@@ -185,7 +185,7 @@ export function boardStatus(
   return "ok";
 }
 
-/** Read every departure on the board, dropping the sensors with no train. */
+/** Read all departures on the board. Skip the sensors that have no train. */
 export function readBoard(
   hass: HomeAssistant,
   commute: Commute,
@@ -196,25 +196,25 @@ export function readBoard(
 }
 
 /**
- * Whether this station is posting tracks at all right now.
+ * True if this station shows tracks at this time.
  *
- * A missing track only means something when the other trains have theirs --
- * the same test the integration applies before it will call a track overdue.
- * A station that posts nothing tells you nothing.
+ * A missing track is important only when the other trains have tracks. The
+ * integration uses the same check before it says that a track is overdue. A
+ * station that shows no tracks tells you nothing.
  */
 export function isPostingTracks(board: Departure[]): boolean {
   return board.some((departure) => departure.track !== null);
 }
 
 /**
- * Pick the train the hero should count down to.
+ * Select the train for the large countdown.
  *
- * The favourite wins whenever it is on the board, *including when it is
- * cancelled* -- that being the single most useful thing the card can say.
- * Falling back, though, a cancelled train is skipped: taking the first row
- * blindly once put a five-centimetre countdown to a train that was not
- * running at the top of the page, during a line suspension, which is exactly
- * when this card is read hardest.
+ * The favorite train is always used when it is on the board, *also when it is
+ * cancelled*. That is the most useful thing that the card can show. But when
+ * the card uses a different train, it skips cancelled trains. When it used the
+ * first row with no check, it showed a large countdown to a train that did not
+ * run, at the top of the page, during a line suspension. That is when people
+ * look at this card most.
  */
 export function pickHero(
   favorite: Departure | null,

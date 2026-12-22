@@ -1,10 +1,9 @@
 """The RailData source, end to end: config flow, setup, entities, reauth.
 
-A commute on this source does not hold its own credentials -- it references
-a separate *account* entry (`account.py`), so `make_raildata_entry` below
-always takes one. `setup_raildata_commute` is the one-call shortcut most
-tests want: it sets up an account and a commute referencing it and hands
-back both.
+A commute on this source does not keep its own credentials. It refers to a
+separate *account* entry (`account.py`), so `make_raildata_entry` below always
+needs one. Most tests use `setup_raildata_commute`: in one call, it sets up an
+account and a commute that refers to it, and returns both.
 """
 
 from __future__ import annotations
@@ -62,7 +61,7 @@ CREDENTIALS = {CONF_USERNAME: "someone", CONF_PASSWORD: "secret"}
 
 @pytest.fixture(autouse=True)
 def frozen_clock() -> Generator[None]:
-    """Pin the clock to the recording so the schedule is "today"."""
+    """Set the clock to the recording time, so that the schedule is "today"."""
     with (
         patch(
             "custom_components.njtransit.api.raildata.now_local",
@@ -80,7 +79,7 @@ def frozen_clock() -> Generator[None]:
 def make_account_entry(
     username: str = "someone", password: str = "secret"
 ) -> MockConfigEntry:
-    """Return a RailData account entry, not yet added to `hass`."""
+    """Return a RailData account entry that is not added to `hass` yet."""
     return MockConfigEntry(
         domain=DOMAIN,
         title=f"RailData ({username})",
@@ -135,7 +134,7 @@ async def setup_account(
 async def setup_raildata_commute(
     hass: HomeAssistant, *, username: str = "someone", **kwargs: Any
 ) -> tuple[MockConfigEntry, MockConfigEntry]:
-    """Set up a RailData account and one commute entry referencing it.
+    """Set up a RailData account and one commute entry that refers to it.
 
     :return: The commute entry, then the account entry.
     """
@@ -146,7 +145,7 @@ async def setup_raildata_commute(
 
 
 class TestConfigFlow:
-    """Choosing RailData at setup."""
+    """Select RailData at setup."""
 
     async def test_the_first_step_is_the_source_menu(self, hass: HomeAssistant) -> None:
         result = await start_menu(hass)
@@ -160,7 +159,7 @@ class TestConfigFlow:
         install_raildata_mock(aioclient_mock)
 
         result = await start_flow(hass, SOURCE_RAILDATA)
-        # No account exists yet: straight to credentials, nothing to choose.
+        # No account exists yet: go directly to credentials. There is nothing to select.
         assert result["type"] is FlowResultType.FORM
         assert result["step_id"] == "raildata_account"
 
@@ -200,9 +199,8 @@ class TestConfigFlow:
     async def test_the_flow_signs_in_once(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Ten a day; checking the password, listing stations, validating
-        the origin, and setting up the new account entry must all ride on
-        one token."""
+        """Ten a day. The password check, the station list, the origin check
+        and the setup of the new account entry must all use one token."""
         install_api_mock(aioclient_mock)
         called = install_raildata_mock(aioclient_mock)
         result = await start_flow(hass, SOURCE_RAILDATA)
@@ -215,14 +213,14 @@ class TestConfigFlow:
         await hass.async_block_till_done()
 
         assert result["type"] is FlowResultType.CREATE_ENTRY
-        # The flow's token is stored, and the account entry it creates --
-        # and the commute entry riding on that account -- pick it up.
+        # The flow stores its token. The account entry that it makes, and the
+        # commute entry on that account, use it.
         assert sum(1 for c in called if c["method"] == "getToken") == 1
 
     async def test_the_station_picker_is_raildatas_own(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Its list has no alias rows and its own spelling of the names."""
+        """Its list has no extra rows for other names, and its own form of the names."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         result = await start_flow(hass, SOURCE_RAILDATA)
@@ -238,7 +236,7 @@ class TestConfigFlow:
     async def test_the_suggestion_still_comes_from_home(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The proximity lookup is the website's, and the codes line up."""
+        """The nearby station search is from the website, and the codes agree."""
         hass.config.latitude = 40.7252
         hass.config.longitude = -74.3238
         install_api_mock(aioclient_mock)
@@ -281,7 +279,7 @@ class TestConfigFlow:
     async def test_the_same_commute_on_either_source_is_one_commute(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Switching source is a reconfigure, not a second entry."""
+        """A change of source is a reconfigure, not a second entry."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         await setup_raildata_commute(hass)
@@ -296,7 +294,7 @@ class TestConfigFlow:
 
 
 class TestAccountSelection:
-    """Choosing between RailData accounts already set up."""
+    """Select from RailData accounts that are already set up."""
 
     async def test_an_existing_account_is_offered_and_skips_a_sign_in(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -324,16 +322,16 @@ class TestAccountSelection:
 
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["data"][CONF_ACCOUNT] == account.entry_id
-        # The account was already loaded and already authenticated; choosing
-        # it must not spend another of the day's ten sign-ins.
+        # The account was already loaded and signed in. To select it must not
+        # use another of the ten sign-ins of the day.
         assert sum(1 for c in called if c["method"] == "getToken") == 0
 
     async def test_choosing_an_account_that_is_not_currently_loaded(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Picking an account that is not loaded right now -- unloaded, or
-        mid-retry -- still works: a fresh client is built from its stored
-        credentials rather than reusing a live one that does not exist."""
+        """You can select an account that is not loaded now (unloaded, or
+        waiting to retry). The flow makes a new client from its stored
+        credentials, because there is no live client to use."""
         install_api_mock(aioclient_mock)
         called = install_raildata_mock(aioclient_mock)
         _commute, account = await setup_raildata_commute(hass)
@@ -353,8 +351,8 @@ class TestAccountSelection:
 
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["data"][CONF_ACCOUNT] == account.entry_id
-        # A token this account's storage already held is reused; no new
-        # sign-in is spent building a fresh client for it.
+        # The flow uses the token that is already in this account's storage.
+        # The new client does not use a new sign-in.
         assert sum(1 for c in called if c["method"] == "getToken") == 0
 
     async def test_adding_a_new_account_when_one_exists(
@@ -393,8 +391,8 @@ class TestAccountSelection:
     async def test_retyping_a_known_username_reuses_the_account(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """ "Add a new account" for a username already known is a reuse, not
-        a second sign-in for the same account."""
+        """ "Add a new account" for a known username uses the existing
+        account. It is not a second sign-in for the same account."""
         install_api_mock(aioclient_mock)
         called = install_raildata_mock(aioclient_mock)
         _first, account = await setup_raildata_commute(hass)
@@ -457,7 +455,7 @@ class TestSetup:
     async def test_the_website_titles_still_resolve(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """An entry made on the website and switched over keeps its names."""
+        """An entry made with the website source and then changed keeps its names."""
         install_api_mock(aioclient_mock)
         called = install_raildata_mock(aioclient_mock)
         entry, _account = await setup_raildata_commute(
@@ -471,7 +469,7 @@ class TestSetup:
     async def test_the_signaled_track_reaches_the_sensor(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """New York Penn, train 3889: the board says 3 and so does the circuit."""
+        """New York Penn, train 3889: the board shows 3, and the circuit shows 3."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         await setup_raildata_commute(
@@ -494,7 +492,7 @@ class TestSetup:
     async def test_two_entries_on_one_account_share_a_client(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """One token, one station list, one schedule fetch per station-day."""
+        """One token, one station list, and one schedule request for each station-day."""
         install_api_mock(aioclient_mock)
         called = install_raildata_mock(aioclient_mock)
         account = await setup_account(hass)
@@ -537,8 +535,8 @@ class TestSetup:
         assert store_for(hass, "raildata:someone") is not None
         assert isinstance(commute.runtime_data.client, RailDataClient)
 
-        # Unloading the commute alone must not take the store from the
-        # account entry, which still claims it.
+        # If only the commute is unloaded, the account entry must keep the
+        # store, because it still uses it.
         assert await hass.config_entries.async_unload(commute.entry_id)
         assert store_for(hass, "raildata:someone") is not None
 
@@ -552,9 +550,8 @@ class TestSetup:
     async def test_a_commute_waits_for_its_account(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """An account that failed to load leaves its commutes retrying
-        rather than crashing or building a credential-less store of their
-        own."""
+        """If an account fails to load, its commutes wait and try again. They
+        do not crash, and do not make their own store with no credentials."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock, authenticated=False)
         account = await setup_account(hass)
@@ -584,7 +581,7 @@ class TestSetup:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """Mid-life, the API rejects the token and then the password."""
+        """After setup, the API rejects the token and then the password."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         _commute, account = await setup_raildata_commute(hass)
@@ -597,9 +594,9 @@ class TestSetup:
             {"getTrainSchedule19Rec": {"errorMessage": "Invalid token."}},
             authenticated=False,
         )
-        # One board poll, and only that: the status coordinator polls every
-        # two minutes and would raise the same thing, which is fine in life
-        # and useless here, where the point is that the *board* path does.
+        # Only one board poll. The status coordinator polls every two minutes
+        # and would raise the same error. That is correct in real use, but
+        # here we test that the *board* path raises it.
         freezer.tick(61)
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
@@ -614,10 +611,10 @@ class TestSetup:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """The board is shared and bound to no entry, so a rejected
-        credential is reported to the account entry alone -- not fanned out
-        to every commute claiming the store, which would open a reauth flow
-        per commute for what is one broken password."""
+        """The board is shared and is not part of one entry. So a rejected
+        credential is reported only to the account entry. It is not sent to
+        each commute that uses the store. That would open a reauth flow for
+        each commute, for one wrong password."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         account = await setup_account(hass)
@@ -651,11 +648,11 @@ class TestSetup:
     async def test_unloading_the_account_at_shutdown_schedules_no_reloads(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """At Home Assistant shutdown every commute is being unloaded right
-        along with its account. Scheduling a reload for any of them then
-        would just be a task racing the shutdown itself for work that is
-        immediately undone -- "Task exception was never retrieved" or
-        `OperationNotAllowed` on every restart."""
+        """When Home Assistant shuts down, all commutes are unloaded with
+        their account. A reload for any of them at that time would be a task
+        that runs at the same time as the shutdown, and its work would be
+        removed immediately. The result would be "Task exception was never
+        retrieved" or `OperationNotAllowed` at each restart."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         account = await setup_account(hass)
@@ -749,7 +746,7 @@ class TestSetup:
         assert flows[0]["context"]["entry_id"] == account.entry_id
         assert flows[0]["context"]["source"] == "reauth"
 
-        # Abort the reauth flow and verify ProgressCoordinator also routes to account.
+        # Abort the reauth flow, and check that ProgressCoordinator also uses the account.
         hass.config_entries.flow.async_abort(flows[0]["flow_id"])
         entry.runtime_data.progress._pick = lambda _run: "6624"
         with patch.object(
@@ -806,10 +803,9 @@ class TestReauth:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """A commute's claim on the store must never keep the old client --
-        built from the password reauth just replaced -- alive underneath
-        it. If it did, the corrected password would never actually reach
-        anything."""
+        """A commute that uses the store must never keep the old client (made
+        with the password that reauth replaced). If it did, nothing would use
+        the corrected password."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         account = await setup_account(hass)
@@ -849,13 +845,13 @@ class TestReauth:
         assert result["reason"] == "reauth_successful"
         assert account.state is ConfigEntryState.LOADED
 
-        # The account's own reload is a background task, and so is the
-        # reload it fans out to each commute claiming the old store -- their
-        # relative order is not guaranteed, so a commute may briefly land in
-        # Home Assistant's own setup-retry backoff before the account is
-        # fully back. That backoff is real, bounded, and self-healing; give
-        # it a few turns rather than requiring a single reload to land in
-        # the right order every time.
+        # The account's reload is a background task. The reload that it starts
+        # for each commute that uses the old store is also a background task.
+        # Their order is not fixed, so a commute can go into Home Assistant's
+        # setup retry wait for a short time before the account is fully
+        # loaded. That wait is real, it has a limit, and it ends by itself. So
+        # give it some turns, and do not require one reload to be in the
+        # correct order every time.
         for _ in range(5):
             if (
                 outbound.state is ConfigEntryState.LOADED
@@ -885,12 +881,12 @@ class TestReauth:
         await setup_entry(hass, commute)
         flow = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]
         assert flow["context"]["entry_id"] == account.entry_id
-        # The commute raised `ConfigEntryNotReady` -- its account was not
-        # loaded -- and is sitting in Home Assistant's own setup-retry
-        # backoff rather than having joined the account's store.
+        # The commute raised `ConfigEntryNotReady`, because its account was not
+        # loaded. It waits in Home Assistant's setup retry, and does not use
+        # the account's store.
         assert commute.state is ConfigEntryState.SETUP_RETRY
 
-        # The account is fixed on NJ Transit's side.
+        # NJ Transit fixes the account.
         aioclient_mock.clear_requests()
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
@@ -905,22 +901,22 @@ class TestReauth:
         assert account.data[CONF_PASSWORD] == "better"
         assert account.state is ConfigEntryState.LOADED
 
-        # The waiting commute's own retry timer -- not exercised here, to
-        # keep this deterministic -- would pick up the now-loaded account on
-        # its own schedule. Nothing about the account's setup nudges it
-        # directly, since it never claimed the store the account's
-        # unload/reload fans reloads out through; a plain reload stands in
-        # for that timer firing.
+        # The retry timer of the waiting commute would find the loaded account
+        # at its own time. This test does not use the timer, so that the
+        # result is always the same. The account's setup does not start the
+        # commute directly, because the commute never used the store, and the
+        # account's unload/reload sends reloads only through the store. A
+        # plain reload takes the place of the timer.
         assert await hass.config_entries.async_reload(commute.entry_id)
-        # mypy narrows `commute.state` from the SETUP_RETRY assert above and
-        # does not know the reload just above changed it.
+        # mypy narrows `commute.state` from the SETUP_RETRY assert above, and
+        # does not know that the reload above changed it.
         assert commute.state is ConfigEntryState.LOADED  # type: ignore[comparison-overlap]
 
     async def test_a_new_password_is_actually_checked(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A token already in the store must not vouch for a password it
-        was not issued against."""
+        """A token that is already in the store must not prove that a
+        different password is correct."""
         install_api_mock(aioclient_mock)
         install_raildata_mock(aioclient_mock)
         _commute, account = await setup_raildata_commute(hass)
@@ -955,7 +951,7 @@ class TestReauth:
 
 
 class TestReconfigure:
-    """Moving a commute between sources."""
+    """Move a commute from one source to the other."""
 
     async def test_website_to_raildata(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -994,15 +990,16 @@ class TestReconfigure:
         account = hass.config_entries.async_get_entry(entry.data[CONF_ACCOUNT])
         assert account is not None
         assert account.data[CONF_USERNAME] == "someone"
-        # Titles are re-read in the new source's spelling; codes are kept.
+        # Titles are read again in the new source's form. Codes are kept.
         assert entry.data[CONF_ORIGIN] == "Short Hills"
         assert entry.data[CONF_ORIGIN_ID] == "RT"
         assert entry.data[CONF_DESTINATION] == "New York Penn Station"
         assert entry.state is ConfigEntryState.LOADED
         assert isinstance(entry.runtime_data.client, RailDataClient)
-        # The reload's unload sees the entry's *new* data. It must release the
-        # store setup put it in -- the website's -- not the one that data now
-        # names, or the website board and its claim outlive the commute.
+        # The unload during the reload sees the entry's *new* data. It must
+        # release the store that setup used (the website's), not the store
+        # that the new data names. If not, the website board and its claim
+        # stay after the commute is gone.
         assert store_for(hass, SOURCE_WEBSITE) is None
 
     async def test_raildata_to_website_drops_the_account(
@@ -1022,13 +1019,14 @@ class TestReconfigure:
         assert result["reason"] == "reconfigure_successful"
         assert entry.data[CONF_SOURCE] == SOURCE_WEBSITE
         assert CONF_ACCOUNT not in entry.data
-        # The website's own spelling, which its planner insists on.
+        # The website's form of the name, which its planner requires.
         assert entry.data[CONF_ORIGIN] == SHORT_HILLS
         assert entry.data[CONF_DESTINATION] == NY_PENN
         assert entry.state is ConfigEntryState.LOADED
         assert not isinstance(entry.runtime_data.client, RailDataClient)
-        # The account's store outlives the commute, so a claim left on it by
-        # releasing the wrong store would keep its board polling for nobody.
+        # The account's store stays after the commute is gone. If the code
+        # released the wrong store, the claim would stay, and the board would
+        # poll for nobody.
         account_store = store_for(hass, account.runtime_data.store_key)
         assert account_store is not None
         assert account_store.boards == {}
@@ -1054,7 +1052,7 @@ class TestReconfigure:
 
 
 def _origin_options(result: Any) -> list[str]:
-    """Return the origin picker's option values."""
+    """Return the option values of the origin list."""
     for key, selector in result["data_schema"].schema.items():
         if key == CONF_ORIGIN:
             return [option["value"] for option in selector.config["options"]]
@@ -1062,7 +1060,7 @@ def _origin_options(result: Any) -> list[str]:
 
 
 def _account_options(result: Any) -> list[dict[str, str]]:
-    """Return the account picker's options."""
+    """Return the options of the account list."""
     for key, selector in result["data_schema"].schema.items():
         if key == CONF_ACCOUNT:
             return list(selector.config["options"])

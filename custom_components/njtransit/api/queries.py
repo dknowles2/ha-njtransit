@@ -1,19 +1,21 @@
 """GraphQL operations for the NJ Transit endpoint.
 
-Every operation here is **named** and takes its arguments through `variables`.
-That is not a style preference: a WAF sits in front of the endpoint and
-rejects inline arguments with a non-GraphQL
-``{"status":400,"message":"Malformed request"}``. See SPEC 3.2.
+Each operation here has a **name** and gets its arguments through
+`variables`. This is not a choice of style. A WAF is in front of the endpoint,
+and it rejects arguments written in the query text with
+``{"status":400,"message":"Malformed request"}``, which is not a GraphQL
+response. See SPEC §3.2.
 
-Field selections are pinned deliberately and mirror what njtransit.com itself
-sends. Do not widen one without evidence the server populates the new field --
-a field that is non-nullable in the schema but null in the data nulls the
-*entire* response, not just that field. ``getTrainStations { latitude }``
-returns ``data: null`` for exactly this reason. See SPEC 3.1.
+Each field selection is fixed on purpose, and is the same as the one that
+njtransit.com sends. Do not add a field without evidence that the server
+fills it. If a field cannot be null in the schema but is null in the data,
+the *whole* response becomes null, not only that field.
+``getTrainStations { latitude }`` returns ``data: null`` for this reason.
+See SPEC §3.1.
 
-``scripts/extract_ops.py`` re-derives these from the site's JS bundles;
-introspection is disabled, so that script is the only way to check them
-against upstream.
+``scripts/extract_ops.py`` gets these operations again from the site's
+JavaScript bundles. Introspection is off, so that script is the only way to
+compare them with the live site.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ ENDPOINT = "https://www.njtransit.com/api/graphql/graphql"
 
 @dataclass(frozen=True)
 class Operation:
-    """A named GraphQL operation ready to POST."""
+    """A named GraphQL operation that is ready to send with POST."""
 
     name: str
     """The operation name, sent as ``operationName``."""
@@ -34,7 +36,7 @@ class Operation:
     """The query document."""
 
     root_field: str
-    """The field under ``data`` holding this operation's payload."""
+    """The field under ``data`` that holds the data of this operation."""
 
 
 SYSTEM_STATUS = Operation(
@@ -54,9 +56,10 @@ query SystemStatus {
 """,
 )
 
-# `stops` is requested because the site requests it, but the board never
-# populates it -- see SPEC 2.2. Keep it so a future upstream change shows up in
-# the fixtures rather than needing a query edit to discover.
+# The query asks for `stops` because the site asks for it, but the board
+# never fills it (see SPEC §2.2). Keep it. Then, if NJ Transit changes this
+# later, the change shows in the fixtures, and nobody has to change the query
+# to find it.
 DEPARTURE_BOARD = Operation(
     name="TrainDepartureScreens",
     root_field="getTrainDepartureScreens",
@@ -127,12 +130,13 @@ query DVCloseStation($_latLong: String!) {
 """,
 )
 
-# Station coordinates, which the station list itself does not carry and cannot
-# be made to (SPEC 3.1). This is a trip-planner operation being used outside
-# its purpose: asked for a station title it returns that station at 0.0 miles
-# alongside its neighbours. See SPEC 3.9, including why only an exact title
-# match may be taken -- the near misses it returns for an unknown title are
-# real stations miles away, so `rows[0]` would answer confidently and wrongly.
+# Station coordinates. The station list does not include them, and you cannot
+# add them to it (SPEC §3.1). This is a trip planner operation that we use for
+# a different purpose. When you give it a station title, it returns that
+# station at 0.0 miles, with the stations near it. See SPEC §3.9. It also
+# tells why the code must use only an exact title match: for an unknown
+# title, the operation returns real stations miles away. So `rows[0]` would
+# give a wrong answer with no error.
 STATION_COORDINATES = Operation(
     name="TripPlannerAlternates",
     root_field="getTripPlannerAlternates",
@@ -162,9 +166,9 @@ query TrainLines {
 """,
 )
 
-# The planner needs every one of these arguments in practice. Omitting `date`
-# or `time` fails with a generic "unable to find trips" that is
-# indistinguishable from a genuine no-service result. See SPEC 2.6.
+# In practice, the planner needs all of these arguments. If you do not send
+# `date` or `time`, it fails with a general "unable to find trips" error. That
+# error is the same as for a real "no service" result. See SPEC §2.5.
 TRIP_PLANNER = Operation(
     name="TripPlannerSchedule",
     root_field="getTripPlannerSchedule",
@@ -206,10 +210,10 @@ query TripPlannerSchedule(
 """,
 )
 
-# Unused by v1. Kept because it is verified against the live endpoint, so
-# per-train stop tracking starts from a known-good query rather than a
-# guess -- and because a wrong field selection here nulls the whole
-# response (SPEC 3.1), which is exactly the mistake this avoids.
+# v1 did not use this. We kept it because we checked it against the live
+# endpoint. So the stop tracking for each train starts from a query that we
+# know works, not from a guess. A wrong field selection here would make the
+# whole response null (SPEC §3.1), and this prevents that mistake.
 STOP_LIST = Operation(
     name="TrainStopList",
     root_field="getTrainStopList",
@@ -226,9 +230,9 @@ query TrainStopList($train: String!) {
 """,
 )
 
-# Defaults the site itself sends, except `travelMode`. `accessible` is
-# declared Boolean in the schema but njtransit.com sends the strings
-# "true"/"false"; the Boolean form is accepted, so use it.
+# The default values that the site sends, except `travelMode`. The schema
+# declares `accessible` as Boolean, but njtransit.com sends the strings
+# "true"/"false". The endpoint accepts the Boolean form, so use it.
 TRIP_PLANNER_DEFAULTS = {
     "timeOption": "D",
     "accessible": False,
@@ -238,12 +242,13 @@ TRIP_PLANNER_DEFAULTS = {
 }
 
 TRAVEL_MODE_SITE_DEFAULT = "BCTLXR"
-"""What njtransit.com sends: bus, rail, PATH, light rail, subway, ferry.
+"""The value that njtransit.com sends: bus, rail, PATH, light rail, subway,
+ferry.
 
-Not what this integration sends. ``"C"`` -- commuter rail only -- is, because
-:class:`~..coordinator.RouteCoordinator` keeps only one-seat rides, so every
-itinerary the other modes buy is discarded on arrival. Full-day sweep, Short
-Hills to New York Penn:
+This integration does not send this value. It sends ``"C"``, commuter rail
+only, because :class:`~..coordinator.RouteCoordinator` keeps only direct
+trains. So it removes all trips that the other modes give. A full-day query,
+Short Hills to New York Penn:
 
 ===========  =====  =======================================
 travelMode   calls  what the extra modes add
@@ -253,31 +258,33 @@ travelMode   calls  what the extra modes add
 ``C``           18  nothing to drop
 ===========  =====  =======================================
 
-The planner returns exactly three itineraries per call (SPEC 2.6), so an
-itinerary that will be discarded is a slot a direct train could have had.
-Restricting the query is therefore cheaper *and* better covered, which is
-unusual enough to be worth stating: 18 calls rather than 24, for strictly
-more of what is actually wanted.
+The planner gives exactly three trips for each call (SPEC §2.6). So each trip
+that the code will remove takes the place of a direct train. Thus a smaller
+set of modes needs fewer calls *and* finds more trains. This is not usual, so
+we note it here: 18 calls and not 24, and more of the trains that we need.
 
-The other modes also degrade the data they do return. Under the site default
-the planner offered train 880 as Hoboken, then the 126 bus to Port Authority,
-then the subway -- and never surfaced the Newark Broad Street rail transfer
-reaching Penn Station 24 minutes earlier, on any page.
+The other modes also make the trips that they return worse. With the site's
+value, the planner gave train 880 as Hoboken, then the 126 bus to Port
+Authority, then the subway. On no page did it show the rail trip with a
+change at Newark Broad Street, which gets to Penn Station 24 minutes
+earlier.
 """
 
 PLANNER_DATE_FORMAT = "%m/%d/%Y"
-"""Anything else is rejected -- an ISO date returns HTTP 500. See SPEC 2.6."""
+"""The endpoint rejects all other formats. An ISO date gives HTTP 500. See
+SPEC §2.5."""
 
 PLANNER_TIME_FORMAT = "%I:%M %p"
-"""Twelve-hour, e.g. ``09:30 AM``. A leading zero is accepted; ``%-I`` is
-avoided because it is not portable."""
+"""Twelve-hour time, for example ``09:30 AM``. The endpoint accepts a leading
+zero. The code does not use ``%-I``, because it does not work on all
+platforms."""
 
 RAIL_ROUTE_TYPE = "C"
 """``routeType`` for commuter rail. Bus is ``B``, PATH ``T``, light rail
 ``L``, NYC subway ``X``, walking ``W``."""
 
 WALK_ROUTE_TYPE = "W"
-"""``routeType`` for a walking connector between two stops.
+"""``routeType`` for a walk between two stops.
 
-These carry no block and no ``offStopTime``, and they are not a leg you ride,
-so they do not make a journey a transfer."""
+These legs have no block and no ``offStopTime``. You do not ride them, so they
+do not make a trip into a trip with a change."""

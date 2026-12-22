@@ -1,9 +1,10 @@
-// The parts of Home Assistant's frontend objects this card actually reads.
+// The parts of Home Assistant's frontend objects that this card reads.
 //
-// Declared here rather than imported: `home-assistant-js-websocket` and the
-// frontend's own `types.ts` are not published as a package a custom card can
-// depend on, and vendoring the full definitions would pin us to one release.
-// A narrow structural type is both smaller and more forgiving of drift.
+// They are declared here, not imported. `home-assistant-js-websocket` and the
+// frontend's own `types.ts` are not published as a package that a custom card
+// can use, and a copy of all the definitions would tie us to one release. A
+// small structural type is smaller, and works better when those types
+// change.
 
 export interface HassEntity {
   entity_id: string;
@@ -13,7 +14,7 @@ export interface HassEntity {
   last_updated: string;
 }
 
-/** An entity registry entry, as the frontend exposes it to cards. */
+/** An entity registry entry, as the frontend gives it to cards. */
 export interface EntityRegistryDisplayEntry {
   entity_id: string;
   device_id?: string;
@@ -30,31 +31,31 @@ export interface HomeAssistant {
 
 export interface DeparturesCardConfig {
   type: string;
-  /** The commute's `next_departure` sensor. Everything else is found from it. */
+  /** The commute's `next_departure` sensor. The card finds all else from it. */
   entity?: string;
-  /** Optional override for the card's own heading. */
+  /** Optional. Replaces the card's heading. */
   title?: string;
 }
 
-/** One car's crowding, as the departure sensors report it. */
+/** The crowding of one car, as the departure sensors give it. */
 export interface CarDetail {
   number?: string | null;
   position?: string | null;
   crowding?: string | null;
 }
 
-/** A departure, read off a sensor's state and attributes. */
+/** A departure, read from the state and attributes of a sensor. */
 export interface Departure {
   entityId: string;
-  /** The scheduled departure. A sensor with nothing to report reads as null. */
+  /** The scheduled departure. Null when the sensor has nothing to show. */
   scheduled: Date;
   trainId: string | null;
   favorite: boolean;
   track: string | null;
   /**
-   * The platform the signaling system shows the train standing on, before
-   * the board has posted one. RailData source, New York Penn only; null
-   * everywhere else.
+   * The platform where the signal system shows the train, before the board
+   * shows a track. Only with the RailData source, at New York Penn. Null at
+   * all other places.
    */
   signaledTrack: string | null;
   status: string | null;

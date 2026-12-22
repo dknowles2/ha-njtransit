@@ -1,12 +1,12 @@
 """The api/ subpackage must stay free of Home Assistant.
 
-The client is bundled rather than published to PyPI. Home Assistant Core
-requires third-party API clients to be a separate package, so core submission
-means extracting `api/` later -- and that is only a move rather than a rewrite
-while nothing in it reaches for Home Assistant.
+The client is part of this repository and is not published to PyPI. Home
+Assistant Core requires API clients to be separate packages. So to submit to
+Core, we would have to move `api/` to a package. That is easy only while
+nothing in it uses Home Assistant.
 
-If this fails, move the HA-facing logic out of `api/`. Do not add an
-exemption.
+If this test fails, move the code that uses Home Assistant out of `api/`. Do
+not add an exception.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ MODULES = sorted(API_DIR.glob("*.py"))
 
 
 def imported_modules(source: str) -> set[str]:
-    """Return every module name imported by a source file."""
+    """Return the names of all modules that a source file imports."""
     names: set[str] = set()
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -33,7 +33,7 @@ def imported_modules(source: str) -> set[str]:
 
 
 def test_api_modules_were_found() -> None:
-    """Guard against the glob silently matching nothing."""
+    """Make sure that the glob does not find zero files with no error."""
     assert MODULES, f"no modules found under {API_DIR}"
 
 

@@ -1,45 +1,46 @@
 import type { CarDetail, Departure } from "./types.js";
 
 /**
- * How a pill reads, not what it says.
+ * The style of a pill, not its text.
  *
- * The YAML dashboard had no way to name these: a markdown card cannot carry a
- * class, so the colour was chosen by how the markdown nested around the
- * backticks -- `**\`Cancelled\`**` was red because `strong > code` was red,
- * and `~~\`12 min late\`~~` was amber with the strikethrough undone in CSS.
- * It worked, it needed a paragraph of the file header to explain, and it
- * needed card-mod to reach into a shadow root to apply any of it.
+ * The YAML dashboard could not name these. A markdown card cannot have a
+ * class, so the Markdown around the backticks set the color:
+ * `**\`Cancelled\`**` was red because `strong > code` was red, and
+ * `~~\`12 min late\`~~` was amber, with the strikethrough removed in CSS. It
+ * worked, but the file header needed a paragraph to explain it, and it needed
+ * card-mod to change styles inside a shadow root.
  */
 export type Tone = "accent" | "bad" | "warn" | "muted";
 
 export interface Pill {
   text: string;
   tone: Tone;
-  /** Accessible name and hover tooltip when `text` is abbreviated or symbolic. */
+  /** Accessible name and tooltip when `text` is short or a symbol. */
   label?: string;
 }
 
 /**
- * Inside this many minutes, a missing track is a deviation rather than a wait.
+ * Inside this many minutes, a missing track is a problem, not a wait.
  *
- * New York Penn posts NJ Transit tracks a median of 8.8 minutes before
- * departure, interquartile range 1.9 minutes (n=236). This must stay equal to
- * the integration's `TRACK_OVERDUE_LEAD`, which is what fires the event this
- * pill illustrates; `tests/test_card_constants.py` fails if the two drift.
+ * New York Penn shows NJ Transit tracks a median of 8.8 minutes before
+ * departure, with an interquartile range of 1.9 minutes (n=236). This must
+ * be the same as the integration's `TRACK_OVERDUE_LEAD`, which fires the
+ * event that this pill shows. `tests/test_frontend.py` fails if they are
+ * different.
  */
 export const TRACK_OVERDUE_MINUTES = 6;
 
-/** Once a track is normally posted, so "not yet" stops being reassuring. */
+/** After the usual time for a track, "not yet" is no longer good news. */
 const TRACK_DUE_MINUTES = 10;
 
-/** Beyond this there is no useful estimate left to give. */
+/** After this, there is no useful estimate. */
 const TRACK_ESTIMATE_HORIZON = 25;
 
 /**
- * What to say about a platform that has not been announced.
+ * What to show about a platform that is not announced.
  *
- * `posting` is the whole subtlety: without it every train at a quiet station
- * reads as overdue all night.
+ * `posting` is the important part. Without it, all trains at a station with
+ * no tracks would show as overdue all night.
  */
 export function trackPill(
   departure: Departure,
@@ -49,18 +50,18 @@ export function trackPill(
   if (departure.track) {
     return { text: `Track ${departure.track}`, tone: "accent" };
   }
-  // A cancelled train is never getting a platform, so neither a stale
-  // signaling sighting nor "Track not posted yet" is a fact about it -- next
-  // to a red `Cancelled` either reads as a second, contradictory piece of news.
+  // A cancelled train never gets a platform. So an old signal track and "Track
+  // not posted yet" are not facts about it. Next to a red `Cancelled`, each
+  // one looks like a second message that does not agree.
   if (departure.status === "cancelled") {
     return null;
   }
-  // The signaling system has the set standing on a platform the board has
-  // not announced. Right 229 times of 231, so it earns the accent tone --
-  // but it is marked, because a "7" that turns into an "8" without warning
-  // is worse than a "7 (likely)" that does. It also outranks the overdue
-  // warning below: the board being late is not news to someone who can
-  // already see where the train is.
+  // The signal system shows the train on a platform that the board has not
+  // announced. It was correct 229 times out of 231, so it gets the accent
+  // color. But it is marked, because a "7" that changes to "8" with no warning
+  // is worse than a "7 (likely)" that changes. It also has priority over the
+  // overdue warning below: a late board is not news when you can already see
+  // where the train is.
   if (departure.signaledTrack) {
     return { text: `Track ${departure.signaledTrack} (likely)`, tone: "accent" };
   }
@@ -80,7 +81,7 @@ export function trackPill(
   return { text: "Track not posted yet", tone: "muted" };
 }
 
-/** The compact track cell for the board table. */
+/** The short track cell for the board table. */
 export function trackCell(
   departure: Departure,
   minutes: number,
@@ -109,7 +110,7 @@ export function trackCell(
   return { text: "—", tone: "muted", label: "Track not posted" };
 }
 
-/** The operator's own words, coloured by how bad they are. */
+/** NJ Transit's own status text, with a color for how bad it is. */
 export function statusPill(departure: Departure): Pill | null {
   if (!departure.statusText) {
     return null;
@@ -123,7 +124,7 @@ export function statusPill(departure: Departure): Pill | null {
   return { text: departure.statusText, tone: "muted" };
 }
 
-/** Only worth a pill when it would change where you stand. */
+/** Show a pill only when it would change where you stand. */
 export function crowdingPill(departure: Departure): Pill | null {
   if (departure.crowding === "heavy") {
     return { text: "Busy", tone: "warn" };
@@ -134,19 +135,19 @@ export function crowdingPill(departure: Departure): Pill | null {
   return null;
 }
 
-/** How loudly each tone reads, for picking the worst thing on the card. */
+/** How strong each tone is, to find the worst thing on the card. */
 const SEVERITY: Record<Tone, number> = { muted: 0, accent: 1, warn: 2, bad: 3 };
 
 /**
- * The one colour the whole card is tinted with.
+ * The one color that tints the whole card.
  *
- * The card is meant to be read at arm's length on a platform, and at that
- * distance a pill is too small to resolve -- so the surface itself carries
- * the worst thing on it. Derived from the pills rather than from the status
- * directly, which means the tint can never disagree with what the pills say.
+ * People read the card from a distance on a platform. At that distance, a
+ * pill is too small to see. So the card background shows the worst thing on
+ * it. The tint comes from the pills, not directly from the status, so the
+ * tint always agrees with the pills.
  *
- * `muted` never wins: "no track posted" is the ordinary state of a board for
- * most of the day and is not news.
+ * `muted` is never used: "no track posted" is the normal state of a board for
+ * most of the day, and is not news.
  */
 export function cardMood(pills: (Pill | null)[]): Tone {
   let worst: Tone = "accent";
@@ -161,10 +162,10 @@ export function cardMood(pills: (Pill | null)[]): Tone {
 const RANK: Record<string, number> = { light: 0, moderate: 1, heavy: 2 };
 
 /**
- * Where to stand, and only when standing somewhere else would help.
+ * Where to stand, and only when another place would be better.
  *
- * "Front light · Middle light · Back light" is three facts and no decision,
- * so an even train says nothing at all.
+ * "Front light · Middle light · Back light" gives three facts and no
+ * decision, so a train that is evenly full shows nothing.
  */
 export function emptiestCars(cars: CarDetail[]): string | null {
   let best: string | null = null;

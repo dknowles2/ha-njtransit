@@ -1,7 +1,7 @@
 """Sensor platform.
 
-Assertions run against the recorded disruption capture, so the numbers here
-describe a real Morris & Essex morning rather than invented data.
+The tests use the recorded disruption data, so the numbers here describe a real
+Morris & Essex morning, not data that we made up.
 """
 
 from __future__ import annotations
@@ -43,28 +43,27 @@ from .test_parsing import at
 
 PREFIX = "sensor.short_hills_station_to_new_york_penn_station"
 
-# The moment the recorded stop list was captured: train 6320 three stops in,
-# Short Hills behind it, New York Penn still 22 minutes ahead.
+# The time when the stop list was recorded: train 6320 has left three stops,
+# it has passed Short Hills, and New York Penn is still 22 minutes ahead.
 RUN_CAPTURED_AT = datetime(2026, 8, 4, 8, 28, tzinfo=TZ)
 
 
 @pytest.fixture(autouse=True)
 def _read_the_board_when_it_was_captured(freezer: FrozenDateTimeFactory) -> None:
-    """Run every test in this module at the instant the fixture was recorded.
+    """Run all tests in this module at the time when the fixture was recorded.
 
-    The board carries bare wall-clock times -- "8:25 AM", no date -- and
-    `resolve_time` decides which day each belongs to by comparing against now,
-    rolling anything more than `_ROLLOVER_GRACE` (three hours) behind it into
-    tomorrow. Left unfrozen, that boundary sweeps through the fixture as the
-    real clock advances, and between about 11:17 and 11:52 Eastern it lands in
-    the middle of this board: the 8:25 train rolls to tomorrow while the 8:52
-    favourite does not, and `test_picks_the_soonest_favorite_not_the_soonest_train`
-    starts asserting that a later train is earlier.
+    The board has clock times with no date ("8:25 AM"). `resolve_time`
+    finds the day of each one by comparing it with now. If a time is more
+    than `_ROLLOVER_GRACE` (three hours) before now, it moves to tomorrow. If
+    the clock is not frozen, that limit moves through the fixture as the real
+    clock moves. Between about 11:17 and 11:52 Eastern, it is in the middle
+    of this board: the 8:25 train moves to tomorrow, but the 8:52 favorite
+    does not. Then `test_picks_the_soonest_favorite_not_the_soonest_train`
+    checks that a later train is earlier.
 
-    It failed in CI at 11:35 Eastern having passed for weeks, which is the
-    signature of a test that was reading the wall clock all along. Tests that
-    want a different moment still move the clock themselves; this only sets
-    where they start from.
+    It failed in CI at 11:35 Eastern after it passed for weeks. This shows
+    that a test used the real clock. Tests that need a different time still
+    move the clock themselves. This only sets where they start.
     """
     freezer.move_to(RUN_CAPTURED_AT)
 
@@ -76,7 +75,7 @@ def departure(
     minute: int = 0,
     line: str = "Morristown Line",
 ) -> Departure:
-    """Return a minimal departure for filter tests."""
+    """Return a small departure for filter tests."""
     return Departure(
         train_id=train_id,
         scheduled=at(hour, minute),
@@ -89,13 +88,13 @@ def departure(
 
 
 class TestUsableDepartures:
-    """Which board rows count as this commute's trains."""
+    """Which board rows are trains of this commute."""
 
     def test_includes_trains_only_the_planner_knows(self) -> None:
-        """Train 411 is a Gladstone train whose board label reads "Summit".
+        """Train 411 is a Gladstone train whose board label is "Summit".
 
-        It connects onward to New York, so a label match alone would throw it
-        away.
+        It connects to a train to New York, so a match by label alone would
+        remove it.
         """
         board = DepartureBoard(
             station="Short Hills Station",
@@ -110,11 +109,11 @@ class TestUsableDepartures:
         assert [d.train_id for d in usable] == ["411"]
 
     def test_includes_trains_only_the_label_knows(self) -> None:
-        """The planner set is never given a veto -- see usable_departures.
+        """The planner set can never remove a train. See usable_departures.
 
-        When it is stale or partial, a train the label plainly matches must
-        still count. Silently dropping a cancelled train is the failure this
-        integration exists to prevent.
+        When the set is old or incomplete, a train whose label clearly
+        matches must still count. This integration exists to prevent the
+        removal of a cancelled train with no message.
         """
         board = DepartureBoard(
             station="Short Hills Station",
@@ -129,7 +128,7 @@ class TestUsableDepartures:
         assert [d.train_id for d in usable] == ["1"]
 
     def test_label_matching_ignores_the_station_suffix(self) -> None:
-        """Canonical names carry a suffix the board's labels drop."""
+        """Official names have a suffix that the board's labels do not have."""
         board = DepartureBoard(
             station="Short Hills Station",
             departures=(departure("1", destination="Hoboken"),),
@@ -149,7 +148,7 @@ class TestUsableDepartures:
 
 
 class TestLineResolution:
-    """Board line titles onto alert-feed codes."""
+    """Change board line titles to alert feed codes."""
 
     @pytest.fixture(name="lines")
     def lines_fixture(self) -> tuple[RailLine, ...]:
@@ -168,7 +167,7 @@ class TestLineResolution:
         """The board says "Morristown Line"; getTrainLines says "Morris & Essex".
 
         Twelve of thirteen rail lines match exactly. This is the exception,
-        and it is the line this integration was built for.
+        and it is the line that this integration was made for.
         """
         assert line_code_for_title("Morristown Line", lines) == "MNE"
 
@@ -186,12 +185,12 @@ class TestLineResolution:
     def test_unresolvable_titles_yield_no_filter(
         self, lines: tuple[RailLine, ...]
     ) -> None:
-        """Empty means "do not filter", so alerts fail open."""
+        """Empty means "do not filter", so all alerts are kept."""
         assert alert_line_codes({"Some New Line"}, lines) == frozenset()
 
 
 class TestDepartureSensors:
-    """Entities against the recorded capture."""
+    """Entities with the recorded data."""
 
     async def test_creates_the_configured_number(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -227,7 +226,7 @@ class TestDepartureSensors:
     async def test_no_more_trains_is_unknown_not_unavailable(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Overnight, the integration is fine -- there is simply no train."""
+        """At night, the integration works correctly. There is no train."""
         install_api_mock(
             aioclient_mock,
             {
@@ -245,7 +244,7 @@ class TestDepartureSensors:
     async def test_delay_is_unknown_without_realtime_data(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Not zero: nothing is known, which is not "on time"."""
+        """Not zero: nothing is known, and that is not "on time"."""
         install_api_mock(
             aioclient_mock,
             {
@@ -279,7 +278,7 @@ class TestDepartureSensors:
 
 
 class TestAlertSensors:
-    """Alerts scoped to the commute."""
+    """Alerts for the commute only."""
 
     async def test_reports_live_incidents(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
@@ -295,7 +294,7 @@ class TestAlertSensors:
     async def test_separates_advisories_from_incidents(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """They want different reactions, so they are different entities."""
+        """They need different actions, so they are different entities."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
 
@@ -310,7 +309,7 @@ class TestAlertSensors:
     async def test_scopes_to_this_commutes_lines(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The capture carries alerts for five rail lines; only M&E is ours."""
+        """The data has alerts for five rail lines. Only M&E is ours."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
 
@@ -332,15 +331,14 @@ class TestAlertSensors:
     async def test_alert_feed_failure_retries_setup(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The alert feed is required for setup, so losing it retries.
+        """Setup needs the alert feed, so if it fails, setup tries again.
 
-        Named for what it asserts. It previously read
-        `test_alert_feed_failure_leaves_departures_working`, which promised
-        the opposite of the behaviour underneath -- anyone scanning the suite
-        would have come away believing departures survive an alert-feed
-        outage. They do not, and that is deliberate: correlating the two feeds
-        is the reason this integration exists, so a board without alerts is
-        not a degraded mode worth keeping.
+        The name says what the test checks. The old name was
+        `test_alert_feed_failure_leaves_departures_working`, which said the
+        opposite of the behavior. A person who read the test names would think
+        that departures continue to work when the alert feed fails. They do
+        not, on purpose: this integration exists to compare the two feeds, so
+        a board with no alerts is not useful.
         """
         install_api_mock(aioclient_mock, {"SystemStatus": {"data": {}}})
         entry = make_entry()
@@ -348,8 +346,8 @@ class TestAlertSensors:
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
-        # Setup retries when the shared status feed cannot load at all, which
-        # is the documented behaviour -- assert it rather than a half state.
+        # Setup tries again when the shared status feed cannot load. This is
+        # the documented behavior. Check it, not a state between the two.
         assert entry.state.recoverable
 
 
@@ -359,7 +357,7 @@ async def test_departure_count_option(
     aioclient_mock: AiohttpClientMocker,
     count: int,
 ) -> None:
-    """The number of departure sensors follows the option."""
+    """The option sets the number of departure sensors."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry(options={CONF_DEPARTURE_COUNT: count}))
 
@@ -374,7 +372,7 @@ async def test_departure_count_option(
 async def test_attributes_survive_an_empty_board(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """No departures must not raise while building attributes."""
+    """No departures must not raise an error when the attributes are made."""
     install_api_mock(
         aioclient_mock,
         {
@@ -392,18 +390,18 @@ async def test_attributes_survive_an_empty_board(
 
 
 def test_departure_helper_is_used_consistently() -> None:
-    """Guard the test helper itself against drift."""
+    """Check that the test helper stays correct."""
     sample: dict[str, Any] = {"train_id": "1"}
     assert departure(**sample).train_id == "1"
 
 
 class TestFavorites:
-    """The favourite-train sensor."""
+    """The favorite train sensor."""
 
     async def test_absent_favorites_report_unknown(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """No favourites configured is not "every train qualifies"."""
+        """No favorites set does not mean "all trains are favorites"."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
 
@@ -415,7 +413,7 @@ class TestFavorites:
     async def test_picks_the_soonest_favorite_not_the_soonest_train(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The whole point: a later train you actually catch wins."""
+        """The main purpose: a later train that you take is used."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry(options={CONF_FAVORITE_TRAINS: ["6624"]}))
 
@@ -430,7 +428,7 @@ class TestFavorites:
     async def test_case_and_whitespace_are_forgiven(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Typed into a text box by hand, so tolerate how it arrives."""
+        """You type this into a text box, so accept small differences in format."""
         install_api_mock(aioclient_mock)
         await setup_entry(
             hass, make_entry(options={CONF_FAVORITE_TRAINS: [" 6624 ", ""]})
@@ -439,13 +437,13 @@ class TestFavorites:
         state = hass.states.get(f"{PREFIX}_next_favorite")
         assert state is not None
         assert state.attributes["train_id"] == "6624"
-        # The blank entry is dropped rather than matching everything.
+        # The empty entry is removed, and does not match all trains.
         assert state.attributes["favorites"] == ["6624"]
 
     async def test_unmatched_favorite_reports_unknown(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """A weekday train favourited on a weekend must not fall back."""
+        """A weekday train set as a favorite on a weekend must not use the fallback."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry(options={CONF_FAVORITE_TRAINS: ["9999"]}))
 
@@ -457,7 +455,7 @@ class TestFavorites:
     async def test_departure_sensors_flag_favorites(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The flag rides along on every departure, not just the favourite."""
+        """Each departure has the flag, not only the favorite."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry(options={CONF_FAVORITE_TRAINS: ["6624"]}))
 
@@ -476,7 +474,7 @@ class TestProgress:
 
     @staticmethod
     def _install(hass: HomeAssistant, stops: list[dict[str, Any]] | None) -> None:
-        """Put a run (or nothing) into the progress coordinator."""
+        """Put a run (or nothing) in the progress coordinator."""
         entry = hass.config_entries.async_entries(DOMAIN)[0]
         runtime = entry.runtime_data
         runtime.progress.async_set_updated_data(
@@ -498,7 +496,7 @@ class TestProgress:
 
         state = hass.states.get(f"{PREFIX}_stops_away")
         assert state is not None
-        # Short Hills is behind this train, so there is no count to give.
+        # This train has passed Short Hills, so there is no count to give.
         assert state.state == "unknown"
         assert state.attributes["last_departed"] == "Millburn"
         assert state.attributes["next_stop"] == "Maplewood"
@@ -511,11 +509,11 @@ class TestProgress:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """Past the origin, still short of the destination: you are on it.
+        """After the origin, before the destination: you are on the train.
 
-        This is the window the departure board cannot cover at all -- it drops
-        a train the moment it leaves -- so these attributes are the only
-        account of the journey while it is happening.
+        The departure board cannot show this period, because it removes a
+        train when it leaves. So during the trip, only these attributes give
+        data about it.
         """
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
@@ -536,19 +534,19 @@ class TestProgress:
         aioclient_mock: AiohttpClientMocker,
         freezer: FrozenDateTimeFactory,
     ) -> None:
-        """The evidence of being late is destroyed by arriving.
+        """When the train arrives at a stop, the proof that it is late is lost.
 
-        A stop is only visibly overdue while the train has not reached it, and
-        the stop list carries no actual times -- so the moment a late stop
-        flips to departed, a stateless estimate snaps back to "on time". On
-        the 22-minute run from Newark Broad Street into New York Penn there is
-        nothing left to be overdue for, so a train ten minutes down would have
-        promised a punctual arrival for the whole final approach.
+        You can see that a stop is overdue only before the train gets to it,
+        and the stop list has no real times. So when a late stop changes to
+        departed, an estimate with no memory goes back to "on time". On the
+        22-minute trip from Newark Broad Street to New York Penn, there is no
+        stop left that can be overdue. So a train ten minutes late would show
+        an arrival on time for all of the last part of the trip.
         """
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
 
-        # Overdue at Maplewood by eight minutes, and seen that way.
+        # Eight minutes overdue at Maplewood, and the estimate shows it.
         freezer.move_to(datetime(2026, 8, 4, 8, 40, tzinfo=TZ))
         self._install(hass, load_payload("stop_list_6320", "getTrainStopList"))
         await hass.async_block_till_done()
@@ -556,7 +554,7 @@ class TestProgress:
         assert overdue is not None
         assert overdue.attributes["minutes_late"] == 8
 
-        # Maplewood now behind it, and the next stop is not due yet.
+        # The train passed Maplewood, and the next stop is not due yet.
         stops = load_payload("stop_list_6320", "getTrainStopList")
         for stop in stops[:4]:
             stop["departed"] = True
@@ -571,11 +569,11 @@ class TestProgress:
     async def test_is_not_aboard_while_the_train_is_still_coming(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """The origin still ahead of the train means you are on the platform.
+        """If the train has not reached the origin, you are on the platform.
 
-        Worth pinning separately: `on_board` decides whether the Live Activity
-        counts down to a departure or to an arrival, and getting it backwards
-        would tell someone waiting at Short Hills that they had arrived.
+        This has its own test: `on_board` decides whether the Live Activity
+        counts down to a departure or to an arrival. If it were reversed, it
+        would tell a person who waits at Short Hills that they had arrived.
         """
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
@@ -597,7 +595,7 @@ class TestProgress:
     async def test_unknown_without_a_tracked_train(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """No favourite close enough is not an error, and not zero stops."""
+        """No favorite near enough is not an error, and not zero stops."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
         self._install(hass, None)
@@ -611,7 +609,7 @@ class TestProgress:
     async def test_counts_stops_when_the_train_is_still_coming(
         self, hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
     ) -> None:
-        """Two stops out from Short Hills, rather than already past it."""
+        """Two stops before Short Hills, not after it."""
         install_api_mock(aioclient_mock)
         await setup_entry(hass, make_entry())
         self._install(
@@ -633,7 +631,7 @@ class TestProgress:
 async def test_advisories_unit_and_status_availability(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Advisories use the 'advisories' unit and track status coordinator health."""
+    """Advisories use the 'advisories' unit and follow the status coordinator's state."""
     install_api_mock(aioclient_mock)
     entry = make_entry()
     await setup_entry(hass, entry)
@@ -656,7 +654,7 @@ async def test_advisories_unit_and_status_availability(
 
 
 def test_icons_json_covers_all_entities() -> None:
-    """Every entity translation key in strings.json has an MDI icon in icons.json."""
+    """Each entity translation key in strings.json has an MDI icon in icons.json."""
     import json
     from pathlib import Path
 

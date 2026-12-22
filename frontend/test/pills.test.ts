@@ -1,10 +1,10 @@
 /**
- * What the card says about a platform, a delay and a crowd.
+ * What the card shows about a platform, a delay and the crowding.
  *
- * In the YAML dashboard the *colour* of these was chosen by how the markdown
- * nested around the backticks, which meant the decision and its presentation
- * were the same expression and neither could be tested. Here the decision
- * returns a tone and the stylesheet reads it.
+ * In the YAML dashboard, the Markdown around the backticks set the *color* of
+ * these. So the decision and how it looked were the same expression, and we
+ * could test neither. Here, the decision gives a tone, and the stylesheet
+ * uses it.
  */
 import { describe, expect, it } from "vitest";
 
@@ -54,8 +54,8 @@ describe("the track pill", () => {
   });
 
   it("lets the board win over the signal", () => {
-    // 2 of 231 disagreed. The board is the official answer and the one
-    // the platform signs match.
+    // 2 of 231 did not agree. The board is the official track, and the platform
+    // signs show the same one.
     expect(trackPill(train({ track: "8", signaledTrack: "7" }), 20, true)).toEqual({
       text: "Track 8",
       tone: "accent",
@@ -63,7 +63,7 @@ describe("the track pill", () => {
   });
 
   it("does not call a track overdue when the signal already has it", () => {
-    // The board being late is not news to someone who can see the train.
+    // A late board is not news when you can see the train.
     const pill = trackPill(
       train({ signaledTrack: "7" }),
       TRACK_OVERDUE_MINUTES,
@@ -75,8 +75,8 @@ describe("the track pill", () => {
   });
 
   it("stays quiet when the station is posting no tracks at all", () => {
-    // Otherwise every train at a quiet station reads as overdue all evening.
-    // A station that posts nothing tells you nothing.
+    // If not, all trains at a station with no tracks would show as overdue all
+    // evening. A station that shows no tracks tells you nothing.
     expect(trackPill(train(), 2, false)).toEqual({
       text: "Track not posted",
       tone: "muted",
@@ -91,8 +91,8 @@ describe("the track pill", () => {
   });
 
   it("is merely informational a minute outside it", () => {
-    // Pins the comparison direction, which is the only thing separating
-    // "your platform is late" from "wait a moment".
+    // This checks the direction of the comparison. Only that direction makes
+    // "your platform is late" different from "wait a moment".
     const pill = trackPill(train(), TRACK_OVERDUE_MINUTES + 1, true);
 
     expect(pill?.tone).toBe("muted");
@@ -100,8 +100,8 @@ describe("the track pill", () => {
   });
 
   it("estimates against the median posting time", () => {
-    // 8.8 minutes median at New York Penn, so a train 20 minutes out has
-    // about 11 to wait.
+    // The median at New York Penn is 8.8 minutes, so for a train that leaves in
+    // 20 minutes, you wait about 11 minutes.
     expect(trackPill(train(), 20, true)?.text).toBe("Track due in ~11 min");
   });
 
@@ -110,26 +110,26 @@ describe("the track pill", () => {
   });
 
   it("says nothing about the platform of a cancelled train", () => {
-    // Found by looking at it. `Track not posted yet` sat next to a red
-    // `Cancelled`, which reads as two pieces of news when the first is not a
-    // fact about that train at all -- it is never getting a platform. The
-    // YAML card this replaces says exactly the same thing.
+    // We found this when we looked at the card. `Track not posted yet` was next
+    // to a red `Cancelled`. That looks like two messages, but the first is not a
+    // fact about that train: it will never get a platform. The YAML card that
+    // this replaces shows the same thing.
     const scrapped = train({ status: "cancelled", statusText: "Cancelled" });
 
     expect(trackPill(scrapped, 20, true)).toBeNull();
   });
 
   it("still shows a platform a cancelled train had been given", () => {
-    // Cancelled after the track was posted is a different situation: people
-    // are already standing on it.
+    // A train cancelled after the track was shown is a different case: people
+    // are already on the platform.
     const scrapped = train({ status: "cancelled", track: "4" });
 
     expect(trackPill(scrapped, 2, true)?.text).toBe("Track 4");
   });
 
   it("suppresses a stale signaled track when the train is cancelled", () => {
-    // RailData remembers platform sightings until a train leaves the board;
-    // showing green "Track 7 (likely)" next to red "Cancelled" contradicts it.
+    // RailData keeps platform data until a train leaves the board. A green
+    // "Track 7 (likely)" next to a red "Cancelled" does not agree with it.
     const scrapped = train({
       status: "cancelled",
       statusText: "Cancelled",
@@ -220,8 +220,8 @@ describe("the status pill", () => {
   });
 
   it("carries the real delay, never a rounded one", () => {
-    // The disruption blueprint buckets delays to decide whether to speak.
-    // That is a comparison device and it must never reach the wording.
+    // The disruption blueprint puts delays into groups to decide if it sends a
+    // message. Those groups are only for comparison, and must never be shown.
     expect(
       statusPill(train({ statusText: "12 min late", delayMinutes: 12 }))?.text,
     ).toBe("12 min late");
@@ -258,8 +258,8 @@ describe("the colour the whole card is tinted with", () => {
   });
 
   it("does not treat an unposted track as news", () => {
-    // Muted is the ordinary state of a board for most of the day. Letting it
-    // win would tint the card grey every evening before the tracks go up.
+    // Muted is the normal state of a board for most of the day. If it had
+    // priority, the card would be grey each evening before the tracks show.
     expect(cardMood([{ text: "Track not posted", tone: "muted" }])).toBe(
       "accent",
     );
@@ -270,8 +270,8 @@ describe("the colour the whole card is tinted with", () => {
   });
 
   it("cannot contradict the pills it is derived from", () => {
-    // The point of deriving it rather than reading the status again: a card
-    // tinted red with nothing red on it is worse than no tint at all.
+    // This is why the tint comes from the pills, not from the status again: a
+    // red card with nothing red on it is worse than no tint.
     const late = train({ statusText: "12 min late", delayMinutes: 12 });
     const pills = [trackPill(late, 20, true), statusPill(late)];
 
@@ -292,7 +292,7 @@ describe("where to stand", () => {
   });
 
   it("says nothing about an evenly loaded train", () => {
-    // Three cars all reading "light" is three facts and no decision.
+    // Three cars that all show "light" are three facts and no decision.
     const cars = [
       { position: "front", crowding: "light" },
       { position: "middle", crowding: "light" },

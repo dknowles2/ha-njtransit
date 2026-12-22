@@ -52,7 +52,7 @@ async def test_reports_the_configured_commute(
 async def test_reports_coordinator_health(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Which coordinator is failing is the first question to answer."""
+    """First, you must know which coordinator fails."""
     diagnostics = await diagnostics_for(hass, aioclient_mock)
 
     for name in ("board", "status", "static", "route"):
@@ -77,7 +77,7 @@ async def test_explains_the_destination_filter(
 async def test_exposes_the_line_vocabularies(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Four vocabularies name these lines; mismatches are why alerts vanish."""
+    """Four sets of names exist for these lines. When they do not match, alerts are lost."""
     diagnostics = await diagnostics_for(hass, aioclient_mock)
     lines = diagnostics["lines"]
 
@@ -100,7 +100,7 @@ async def test_includes_the_parsed_board(
 async def test_includes_alerts_with_parsed_train_ids(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """The extraction is heuristic, so its output has to be inspectable."""
+    """The extraction is not exact, so you must be able to see its output."""
     diagnostics = await diagnostics_for(hass, aioclient_mock)
 
     named = {
@@ -114,8 +114,8 @@ async def test_output_is_json_serializable(
 ) -> None:
     """Diagnostics are downloaded as JSON, so datetimes must be converted.
 
-    A raw datetime or frozenset in here fails at download time, which is
-    exactly when someone is already trying to report a different bug.
+    A datetime or frozenset here fails when you download the file. That is
+    when a person is already trying to report a different bug.
     """
     diagnostics = await diagnostics_for(hass, aioclient_mock)
     json.dumps(diagnostics)
@@ -124,7 +124,7 @@ async def test_output_is_json_serializable(
 async def test_survives_a_failed_coordinator(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Diagnostics matter most when something is broken."""
+    """Diagnostics are most important when something is broken."""
     install_api_mock(
         aioclient_mock,
         {"TripPlannerSchedule": {"data": {"getTripPlannerSchedule": None}}},

@@ -3,7 +3,7 @@ import type { HassEntity, HomeAssistant } from "../src/types.js";
 export const PREFIX = "sensor.short_hills_station_to_new_york_penn_station";
 export const DEVICE = "device-short-hills";
 
-/** A departure sensor, carrying the attributes the integration reports. */
+/** A departure sensor, with the attributes that the integration gives. */
 export function departure(
   entityId: string,
   scheduled: string,
@@ -30,7 +30,7 @@ export function departure(
   };
 }
 
-/** A sensor reporting nothing -- no train, rather than a broken integration. */
+/** A sensor that shows nothing: no train, not a broken integration. */
 export function empty(entityId: string): HassEntity {
   return {
     entity_id: entityId,
@@ -41,7 +41,7 @@ export function empty(entityId: string): HassEntity {
   };
 }
 
-/** A sensor whose coordinator failed or whose auth was rejected. */
+/** A sensor whose coordinator failed, or whose sign-in was rejected. */
 export function unavailable(entityId: string): HassEntity {
   return {
     entity_id: entityId,
@@ -53,17 +53,17 @@ export function unavailable(entityId: string): HassEntity {
 }
 
 interface Options {
-  /** Give the entities a device and translation keys, as the registry would. */
+  /** Give the entities a device and translation keys, as the registry does. */
   registry?: boolean;
-  /** Translation keys for entities whose id no longer implies one. */
+  /** Translation keys for entities whose ID no longer shows the key. */
   keys?: Record<string, string>;
 }
 
 /**
- * Build a `hass` carrying these entities.
+ * Make a `hass` that has these entities.
  *
- * Translation keys are assigned the way the integration assigns them, so a
- * test that renames an entity id still exercises the registry path.
+ * The translation keys are set as the integration sets them, so a test that
+ * renames an entity ID still tests the registry path.
  */
 export function fakeHass(
   entities: HassEntity[],

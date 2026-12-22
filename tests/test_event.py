@@ -1,8 +1,9 @@
 """Train event entity.
 
-The value of this entity is entirely in *when it does not fire*: not on the
-first poll, not repeatedly for an ongoing problem, and not for a train simply
-entering the lookahead window. Those are the cases here.
+This entity is useful only because of *when it does not fire*: not at the
+first poll, not again and again for a problem that continues, and not for a
+train that only comes into the lookahead window. These tests check those
+cases.
 """
 
 from __future__ import annotations
@@ -36,10 +37,10 @@ from .test_init import make_entry, setup_entry
 
 ENTITY = "event.short_hills_station_to_new_york_penn_station_train_event"
 
-# The capture is a morning board. Resolved against an afternoon clock those
-# departures roll to tomorrow, fall outside the lookahead window, and every
-# assertion here silently has nothing to work on -- so these tests pass or
-# fail by time of day unless the clock is pinned.
+# The recorded board is a morning board. With an afternoon clock, those
+# departures move to tomorrow and go outside the lookahead window. Then the
+# tests have no data to check, and give no error. So unless the clock is
+# frozen, these tests pass or fail by the time of day.
 CAPTURED_AT = datetime(2026, 8, 3, 8, 20, tzinfo=TZ)
 
 
@@ -50,10 +51,10 @@ def at_capture_time_fixture(freezer: FrozenDateTimeFactory) -> None:
 
 
 def board_with(**changes: dict[str, Any]) -> dict[str, Any]:
-    """Return the recorded board with specific rows altered.
+    """Return the recorded board with some rows changed.
 
-    Keyed by train ID so a test says "6624 loses its track" rather than
-    counting list positions.
+    The key is the train ID, so a test says "6624 loses its track", and does
+    not count list positions.
     """
     payload = load_fixture("departures_short_hills_disruption")
     for item in payload["data"]["getTrainDepartureScreens"]["items"]:
@@ -91,11 +92,11 @@ async def test_created_for_a_commute(
 async def test_nothing_fires_on_the_first_poll(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """The recorded board is mid-disruption, with two trains cancelled.
+    """The recorded board is during a disruption, with two trains cancelled.
 
-    Firing for those on startup would mean every Home Assistant restart
-    replays the morning's problems -- exactly the failure this entity exists
-    to remove from automations.
+    If the entity fired for them at startup, each Home Assistant restart would
+    send the morning's problems again. This entity exists to remove that
+    problem from automations.
     """
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
@@ -110,7 +111,7 @@ async def test_cancellation_fires_once_then_stays_quiet(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A train already cancelled must not re-fire on every poll."""
+    """A train that is already cancelled must not fire again at each poll."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -146,7 +147,7 @@ async def test_track_change_fires_but_first_assignment_does_not(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Being moved is news. Being told for the first time is not."""
+    """A track change is news. The first track is not."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -177,7 +178,7 @@ async def test_delay_fires_on_crossing_the_threshold(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Drifting 1 -> 2 minutes is not an event; crossing the threshold is."""
+    """A change from 1 to 2 minutes is not an event. Going past the threshold is."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry(options={"delay_threshold": 10}))
 
@@ -210,7 +211,7 @@ async def test_cancelled_train_does_not_also_report_late(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Cancelled already said the worse thing."""
+    """Cancelled already gave the worse news."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -236,7 +237,7 @@ async def test_being_named_in_an_alert_fires(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The signal a board alone cannot give you."""
+    """The data that a board alone cannot give you."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -262,11 +263,11 @@ async def test_being_named_in_an_alert_fires(
 async def test_end_to_end_track_change_through_a_real_refresh(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Drive the actual coordinator, not just the diffing helper.
+    """Use the real coordinator, not only the function that compares.
 
-    The unit tests above call _fire_changes directly, which would keep
-    passing if the entity stopped listening, stopped priming, or stopped
-    writing state. This one moves a train and asserts the entity noticed.
+    The unit tests above call _fire_changes directly. They would still pass if
+    the entity stopped listening, stopped priming, or stopped writing state.
+    This test moves a train and checks that the entity found the change.
     """
     install_api_mock(aioclient_mock)
     entry = make_entry()
@@ -301,12 +302,12 @@ async def test_a_cancelled_train_you_cannot_use_still_reaches_you(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Train 6311 in the recorded capture is exactly this case.
+    """Train 6311 in the recorded data is this case.
 
-    Morristown Line, 8:28 AM, terminating at Summit, cancelled -- and it
-    does not serve this commute, so the destination filter drops it. It runs
-    24 minutes ahead of the usable 8:52, which is how its stops and its
-    passengers end up on that train.
+    Morristown Line, 8:28 AM, ends at Summit, cancelled. It does not go to
+    the destination of this commute, so the destination filter removes it. It
+    runs 24 minutes before the 8:52 train that you can use. So its stops and
+    its passengers go on that train.
     """
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
@@ -342,30 +343,30 @@ async def test_a_cancelled_train_you_cannot_use_still_reaches_you(
 async def test_a_train_behind_yours_is_not_watched(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """It cannot hand its stops to a train that has already left."""
+    """It cannot give its stops to a train that has already left."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
     watched = {train.train_id: affects for train, affects in entity(hass)._watched()}
-    # 6317 (10:02) trails the usable 6328 (09:55) and leads nothing within
-    # the window, so it is none of our business.
+    # 6317 (10:02) is after the usable 6328 (09:55), and is not before any
+    # train in the window. So it does not affect us.
     assert "6317" not in watched
 
 
 async def test_a_cancellation_too_far_ahead_is_not_yours(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """The knock-on window has a size, and the size is the point.
+    """The knock-on window has a size, and that size is important.
 
-    A train handing its stops over has to be running *shortly* before yours.
-    Widen the window and every earlier service on the line starts reporting as
-    your problem; nothing in the default capture is far enough ahead to tell
-    the difference, so this stretches the lookahead until two trains sit in
-    the gap either side of it.
+    A train that gives its stops to your train must run *a short time* before
+    yours. If the window is larger, all earlier trains on the line become
+    your problem. No train in the default data is early enough to show the
+    difference. So this test makes the lookahead larger, until two trains
+    are just outside the window.
 
-    6617 (9:19) leads 6328 (9:55) by 36 minutes and 851 (9:58) leads 6332
-    (10:32) by 34 -- both just outside the thirty-minute window, and both
-    swept in by any careless widening of it.
+    6617 (9:19) is 36 minutes before 6328 (9:55), and 851 (9:58) is 34
+    minutes before 6332 (10:32). Both are just outside the thirty-minute
+    window, and a careless increase of the window would include both.
     """
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry(options={CONF_LOOKAHEAD: 180}))
@@ -377,14 +378,14 @@ async def test_a_cancellation_too_far_ahead_is_not_yours(
     watched = {train.train_id for train, affects in target._watched() if affects}
     assert "6617" not in watched
     assert "851" not in watched
-    # And the window is not simply empty -- a nearby one still counts.
+    # Also, the window is not always empty: a train near enough still counts.
     assert watched, "no knock-on candidates at all, so this proves nothing"
 
 
 async def test_other_lines_are_ignored(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Same station, different line, no shared fate."""
+    """Same station, different line, no effect on each other."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -400,17 +401,17 @@ async def test_a_track_that_never_arrives_fires(
     monkeypatch: pytest.MonkeyPatch,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """The signal a regular traveller reads before anything is announced.
+    """What a regular passenger sees before anything is announced.
 
-    New York Penn posts NJ Transit tracks a median of 8.8 minutes before
+    New York Penn shows NJ Transit tracks a median of 8.8 minutes before
     departure, with an interquartile range of 1.9 minutes and a p10 of 5.7
-    (n=236). A train still without one inside six minutes is in the slowest
-    tenth, and nothing else on the board says so.
+    (n=236). A train with no track six minutes before departure is in the
+    slowest tenth, and nothing else on the board shows this.
 
-    The asserted `expected_by_minutes` is the threshold itself, so this test
-    fails deliberately if it moves. That is the point: the number is what the
-    event means, and changing it silently would change what every automation
-    built on it is reacting to.
+    The test checks that `expected_by_minutes` is the threshold, so it fails
+    on purpose if the threshold changes. The number is the meaning of the
+    event. If it changed with no warning, all automations that use the event
+    would react to something different.
     """
     install_api_mock(aioclient_mock, {"TrainDepartureScreens": board_with()})
     await setup_entry(hass, make_entry())
@@ -423,11 +424,11 @@ async def test_a_track_that_never_arrives_fires(
         lambda event_type, attrs=None: fired.append((event_type, attrs or {})),
     )
     seen = type(target._seen[target.departures[0].train_id])  # type: ignore[index]
-    # A genuinely overdue train has no track; the fixture row has one.
+    # A train that is really overdue has no track. The fixture row has one.
     departure = replace(target.departures[0], track=None)
 
-    # Far enough out that a missing track is simply normal, then inside the
-    # window where it is not.
+    # First, far enough from departure that a missing track is normal. Then
+    # inside the window, where it is not normal.
     early = seen(cancelled=False, track=None, over_threshold=False, alerted=False)
     overdue = seen(
         cancelled=False,
@@ -442,7 +443,7 @@ async def test_a_track_that_never_arrives_fires(
     assert fired[0][1]["expected_by_minutes"] == 6
     assert fired[0][1]["track"] is None
 
-    # Still overdue on the next poll is not a second piece of news.
+    # Still overdue at the next poll is not new news.
     fired.clear()
     target._fire_changes(departure, overdue, overdue)
     assert fired == []
@@ -451,7 +452,7 @@ async def test_a_track_that_never_arrives_fires(
 async def test_a_cancelled_train_is_not_reported_as_overdue(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """It is never getting a track, and cancellation already said the worse thing."""
+    """It will never get a track, and the cancellation already gave the worse news."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -469,17 +470,17 @@ async def test_a_cancelled_train_is_not_reported_as_overdue(
 async def test_a_station_publishing_no_tracks_reports_nothing_overdue(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Otherwise every train at such a station is permanently "overdue".
+    """If not, all trains at such a station are always "overdue".
 
-    The signal is "late getting a track while others are getting theirs",
-    which is meaningless where nobody is.
+    The event means "this train has no track, but other trains have
+    tracks". That has no meaning where no train has a track.
     """
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
     target = entity(hass)
-    # The first row of the capture is cancelled, which is excluded on its own
-    # grounds -- this test is about the station, not the train.
+    # The first row of the data is cancelled, and is excluded for that
+    # reason. This test is about the station, not the train.
     departure = replace(
         target.departures[0],
         track=None,
@@ -498,7 +499,7 @@ async def test_a_station_publishing_no_tracks_reports_nothing_overdue(
 async def test_a_train_still_far_out_is_not_overdue(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """Most of a terminal's board has no track for most of the day."""
+    """Most trains on a terminal's board have no track for most of the day."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 
@@ -518,11 +519,11 @@ async def test_a_train_still_far_out_is_not_overdue(
 async def test_a_line_cancellation_reaches_you_through_a_real_poll(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """The same path an automation actually takes.
+    """The same path that an automation uses.
 
-    A sibling test builds the event by calling `_fire` directly, which proves
-    the payload but skips the diffing loop that decides whether to fire at
-    all -- the entity's whole reason to exist.
+    Another test makes the event with a direct call to `_fire`. That checks
+    the data, but skips the loop that decides whether to fire. That loop is
+    the reason that the entity exists.
     """
     install_api_mock(aioclient_mock)
     entry = make_entry()
@@ -552,10 +553,10 @@ async def test_a_line_cancellation_reaches_you_through_a_real_poll(
 async def test_a_train_arriving_in_the_window_fires_nothing(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
 ) -> None:
-    """A train appearing is the clock moving, not news.
+    """A new train is only the time moving, not news.
 
-    Without this the diff would announce every train as it drifts into the
-    lookahead, which is a notification a minute and nothing to act on.
+    Without this, the entity would fire for each train that comes into the
+    lookahead. That is a notification each minute, and nothing to do.
     """
     install_api_mock(aioclient_mock)
     entry = make_entry()
@@ -565,7 +566,7 @@ async def test_a_train_arriving_in_the_window_fires_nothing(
     known = set(target._seen or {})
     assert known
 
-    # A board carrying an extra departure the entity has never seen.
+    # A board with an extra departure that the entity has never seen.
     payload = board_with()
     items = payload["data"]["getTrainDepartureScreens"]["items"]
     newcomer = dict(items[0])
@@ -586,7 +587,7 @@ async def test_nothing_is_overdue_before_the_first_board_arrives(
     aioclient_mock: AiohttpClientMocker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A coordinator with no data cannot say whether anyone has a track."""
+    """A coordinator with no data cannot know if any train has a track."""
     install_api_mock(aioclient_mock)
     await setup_entry(hass, make_entry())
 

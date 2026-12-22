@@ -1,7 +1,7 @@
 # Coverage configuration.
 #
-# Per-tool config lives in its own file here -- see .ruff.toml, mypy.ini and
-# pytest.ini -- and there is no pyproject.toml.
+# Each tool has its own configuration file here (see .ruff.toml, mypy.ini and
+# pytest.ini), and there is no pyproject.toml.
 
 [run]
 source = custom_components/njtransit
@@ -14,9 +14,9 @@ exclude_also =
     if TYPE_CHECKING:
     raise NotImplementedError
 
-# Deliberately below the 100% gate pyschlage uses. That works for a pure
-# library; a Home Assistant integration carries lifecycle branches -- unload
-# ordering, defensive `is None` guards on framework state -- that cost more to
-# exercise than they are worth. 97 sits just under the current 98% so real
-# rot fails the build while a single defensive line does not.
+# Lower than the 100% limit that pyschlage uses, on purpose. 100% works for a
+# library. A Home Assistant integration has lifecycle branches (unload order,
+# `is None` checks on framework state) that cost more to test than they are
+# worth. 97 is a little lower than the current 98%. So a real decrease in
+# tests fails the build, but one extra safety line does not.
 fail_under = 97
