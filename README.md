@@ -1,7 +1,9 @@
 # NJ Transit for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 [![HACS Custom][hacs-shield]][hacs]
 [![Build and Test][build-shield]][build]
+<!-- ha-marketplace:exclude-end -->
 
 A Home Assistant integration that shows NJ Transit rail departures and service
 alerts for one commute: a trip from one station to another.
@@ -71,13 +73,17 @@ If no direct train runs between your two stations at any time of day, the
 integration shows the trains that need a change. An empty board would look
 like "no trains", when the true answer is "no direct trains".
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-### HACS
+### Home Assistant Marketplace (2026.11+) / HACS
 
-1. HACS → ⋮ → **Custom repositories**
-2. Add `https://github.com/dknowles2/ha-njtransit`, category **Integration**
-3. Install **NJ Transit**, then restart Home Assistant
+[![Open your Home Assistant instance and open a repository in the Marketplace or HACS.][marketplace-shield]][marketplace-repo]
+
+Or add it manually:
+
+- **Marketplace (Home Assistant 2026.11+):** Settings → **Marketplace** → **Add from link** → `https://github.com/dknowles2/ha-njtransit`, category **Integration**, then install **NJ Transit**.
+- **HACS (Home Assistant before 2026.11):** HACS → ⋮ → **Custom repositories** → add `https://github.com/dknowles2/ha-njtransit`, category **Integration**, install **NJ Transit**, then restart Home Assistant.
 
 ### Manual
 
@@ -86,8 +92,11 @@ Download `njtransit.zip` from the [latest release][releases]. Extract it into
 
 The archive extracts the files directly, with no extra folder. The file
 `manifest.json` must be at `config/custom_components/njtransit/manifest.json`.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
+
+[![Open your Home Assistant instance and start setting up a new integration.][config-flow-shield]][config-flow]
 
 Settings → Devices & Services → **Add Integration** → **NJ Transit**.
 
@@ -986,6 +995,10 @@ and this repository's license does not cover it.
 
 [hacs]: https://github.com/hacs/integration
 [hacs-shield]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
+[marketplace-repo]: https://my.home-assistant.io/redirect/hacs_repository/?owner=dknowles2&repository=ha-njtransit&category=integration
+[marketplace-shield]: https://my.home-assistant.io/badges/hacs_repository.svg
+[config-flow]: https://my.home-assistant.io/redirect/config_flow_start/?domain=njtransit
+[config-flow-shield]: https://my.home-assistant.io/badges/config_flow_start.svg
 [build]: https://github.com/dknowles2/ha-njtransit/actions/workflows/build-and-test.yml
 [build-shield]: https://github.com/dknowles2/ha-njtransit/actions/workflows/build-and-test.yml/badge.svg
 [releases]: https://github.com/dknowles2/ha-njtransit/releases/latest

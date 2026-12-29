@@ -143,6 +143,40 @@ async def test_a_missing_bundle_does_not_stop_the_integration(
     assert entry.runtime_data is not None
     assert URL not in hass.data[DATA_EXTRA_MODULE_URL].urls
 
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert URL not in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+
+async def test_card_unregisters_on_last_commute_unload_and_re_registers_on_reload(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The extra JS URL is removed only when the last commute unloads, and restored on reload."""
+    install_api_mock(aioclient_mock)
+
+    outbound = make_entry()
+    inbound = make_entry(
+        origin=NY_PENN,
+        origin_id="NY",
+        destination=SHORT_HILLS,
+        destination_id="RT",
+    )
+    await setup_entry(hass, outbound)
+    await setup_entry(hass, inbound)
+    assert URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+    # Unloading one commute keeps the card registered for the remaining commute.
+    assert await hass.config_entries.async_unload(outbound.entry_id)
+    assert URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+    # Unloading the last commute removes the extra JS URL.
+    assert await hass.config_entries.async_unload(inbound.entry_id)
+    assert URL not in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+    # Reloading restores the extra JS URL without re-registering the static path.
+    assert await hass.config_entries.async_setup(inbound.entry_id)
+    await hass.async_block_till_done()
+    assert URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+
 
 def test_the_built_card_is_committed() -> None:
     """HACS copies files and runs nothing, so the bundle must be in the tree.

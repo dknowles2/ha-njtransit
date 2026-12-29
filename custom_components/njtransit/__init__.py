@@ -57,7 +57,7 @@ from .coordinator import (
     store_for,
 )
 from .entity import normalize_train_ids, usable_departures
-from .frontend import async_register_card
+from .frontend import async_register_card, unregister_card
 from .sources import (
     account_entry_for,
     build_client,
@@ -549,6 +549,8 @@ async def _async_unload_commute_entry(
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if not unloaded:
         return False
+
+    unregister_card(hass, entry)
 
     key = entry.runtime_data.store_key
     store = store_for(hass, key)

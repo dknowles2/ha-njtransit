@@ -1567,9 +1567,10 @@ of bugs that users report.
 ## 11. Project files
 
 - `manifest.json`: `iot_class: cloud_polling`, `config_flow: true`,
-  `integration_type: service`, no `requirements` (the client is in this
+  `integration_type: service`, `categories: ["vehicles_transport.public_transport"]`,
+  `connectivity: ["cloud"]`, no `requirements` (the client is in this
   repository), `codeowners: ["@dknowles2"]`
-- `hacs.json`: `{"name": "NJ Transit", "render_readme": true}`
+- `hacs.json`: `{"name": "NJ Transit", "country": "US", "render_readme": true, "homeassistant": "2026.7.0", "hacs": "1.34.0", "zip_release": true, "filename": "njtransit.zip"}`
 - CI: ruff, mypy, pytest + coverage minimum, hassfest, HACS validation
 - `custom_components/njtransit/brand/`: icons that Home Assistant serves
   directly, so we do not need a pull request to `home-assistant/brands`.
