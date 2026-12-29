@@ -328,6 +328,16 @@ triggers:
   - trigger: time_pattern
     id: refresh
     minutes: "/5"
+  # Turning a commute-day helper on or off updates the Lock Screen right away
+  # instead of waiting for the next sensor update or five-minute refresh. `to`
+  # limits this to state changes so attribute updates on a Workday or template
+  # sensor do not re-push an unchanged activity.
+  - trigger: state
+    id: refresh
+    entity_id: !input commute_day
+    to:
+      - "on"
+      - "off"
   - trigger: event
     id: boarded
     event_type: mobile_app_notification_action

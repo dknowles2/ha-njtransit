@@ -367,6 +367,21 @@ run "blueprint: the commute window stops gating" \
        and in_window }}" \
   "and not is_state(boarded, 'on') and nearby | bool(false) }}"
 
+run "blueprint: turning a commute day off does not clear right away" \
+  blueprints/automation/njtransit/favorite_live_activity.yaml \
+  "  - trigger: state
+    id: refresh
+    entity_id: !input commute_day
+    to:
+      - \"on\"
+      - \"off\"" \
+  "  - trigger: state
+    id: refresh
+    entity_id: []
+    to:
+      - \"on\"
+      - \"off\""
+
 run "blueprint: an unset helper breaks config validation" \
   blueprints/automation/njtransit/favorite_live_activity.yaml \
   '              entity_id: "{{ boarded }}"
