@@ -1,10 +1,16 @@
 {
   "domain": "njtransit",
   "name": "NJ Transit",
+  "categories": [
+    "vehicles_transport.public_transport"
+  ],
   "codeowners": [
     "@dknowles2"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "frontend",
     "http"

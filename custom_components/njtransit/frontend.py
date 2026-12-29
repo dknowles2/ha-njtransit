@@ -17,23 +17,27 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.frontend import (
+    add_extra_js_url,
+    remove_extra_js_url,
+)
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 
+from .account import is_account_entry
 from .const import DOMAIN
 
 # The URL that the browser requests for the bundle, and the file name on disk.
 URL: Final = f"/{DOMAIN}/njtransit-card.js"
 BUNDLE: Final = "njtransit-card.js"
 
-# This flag is set after the card is registered, so that a second commute does
-# not register it again. If you register the same static path two times, it
-# raises an error. If you add the same URL two times, the browser loads the
-# module two times. The second load runs `customElements.define` again, which
-# raises an error for a name that is already defined, and the rest of the
-# module does not register.
-_REGISTERED: Final = f"{DOMAIN}_card_registered"
+# A static path cannot be removed, and registering it twice raises. Track
+# claiming the registration separately from readiness so concurrent setups do
+# not race, and reloading after unloading the last commute still re-adds the
+# extra JS URL without re-registering the static path.
+_STATIC_CLAIMED: Final = f"{DOMAIN}_card_claimed"
+_STATIC_READY: Final = f"{DOMAIN}_card_ready"
 
 
 @callback
@@ -62,9 +66,11 @@ async def async_register_card(hass: HomeAssistant) -> None:
     # between them. The shared store uses `_SETUP_LOCK` for the same race, and
     # a lock would also work here. But the check and the set have no `await`
     # between them, so a lock would protect nothing.
-    if hass.data.get(_REGISTERED):
+    if hass.data.get(_STATIC_CLAIMED):
+        if hass.data.get(_STATIC_READY):
+            add_extra_js_url(hass, URL)
         return
-    hass.data[_REGISTERED] = True
+    hass.data[_STATIC_CLAIMED] = True
 
     # This check is after the flag, on purpose. If the bundle is missing, the
     # flag stays set, so the next entries stop here. They do not check again
@@ -79,4 +85,20 @@ async def async_register_card(hass: HomeAssistant) -> None:
         # show attributes that the sensors no longer send.
         [StaticPathConfig(URL, str(path), False)]
     )
+    hass.data[_STATIC_READY] = True
     add_extra_js_url(hass, URL)
+
+
+@callback
+def unregister_card(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Stop loading the card when the last commute entry unloads."""
+    if not hass.data.get(_STATIC_READY):
+        return
+    if any(
+        other.entry_id != entry.entry_id
+        and other.state is ConfigEntryState.LOADED
+        and not is_account_entry(other)
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        return
+    remove_extra_js_url(hass, URL)
