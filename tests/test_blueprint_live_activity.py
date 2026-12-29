@@ -387,9 +387,70 @@ async def test_every_commute_day_entity_has_to_be_on(
     assert pushes(notifications) == []
 
     hass.states.async_set("input_boolean.in_office", "on")
-    hass.states.async_set(FAVORITE, *departure(leaves, track="3"))
     await hass.async_block_till_done()
     assert len(pushes(notifications)) == 1
+
+
+async def test_turning_a_commute_day_off_clears_an_active_activity(
+    hass: HomeAssistant,
+    notifications: list[ServiceCall],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Turning a commute-day helper off clears the Lock Screen right away.
+
+    Without a trigger on `commute_day`, an activity already on the phone
+    would wait for the next board change or five-minute refresh to go away.
+    """
+    freezer.move_to(MORNING)
+    leaves = MORNING + timedelta(minutes=12)
+    hass.states.async_set("input_boolean.in_office", "on")
+    await install(hass, commute_day=["input_boolean.in_office"])
+
+    set_board(hass, [departure(leaves)])
+    hass.states.async_set(FAVORITE, *departure(leaves))
+    await hass.async_block_till_done()
+    assert len(pushes(notifications)) == 1
+
+    notifications.clear()
+    hass.states.async_set("input_boolean.in_office", "off")
+    await hass.async_block_till_done()
+
+    assert pushes(notifications) == []
+    clears = [
+        call.data
+        for call in notifications
+        if call.data.get("message") == "clear_notification"
+    ]
+    assert len(clears) == 2
+
+
+async def test_an_attribute_change_on_a_commute_day_does_not_repush(
+    hass: HomeAssistant,
+    notifications: list[ServiceCall],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Only on/off transitions on `commute_day` refresh the activity.
+
+    A Workday or template binary sensor can update its attributes while its
+    state stays `on`. Because `trigger.entity_id != source` marks the update
+    as changed, an unfiltered state trigger would re-push an unchanged
+    activity on each attribute update.
+    """
+    freezer.move_to(MORNING)
+    leaves = MORNING + timedelta(minutes=12)
+    hass.states.async_set("binary_sensor.workday", "on", {"days_offset": 0})
+    await install(hass, commute_day=["binary_sensor.workday"])
+
+    set_board(hass, [departure(leaves)])
+    hass.states.async_set(FAVORITE, *departure(leaves))
+    await hass.async_block_till_done()
+    assert len(pushes(notifications)) == 1
+
+    notifications.clear()
+    hass.states.async_set("binary_sensor.workday", "on", {"days_offset": 1})
+    await hass.async_block_till_done()
+
+    assert notifications == []
 
 
 async def test_a_cancelled_board_is_not_counted_down_to(
