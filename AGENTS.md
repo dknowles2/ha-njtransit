@@ -211,10 +211,22 @@ not there, so an old version that someone typed by hand can never be released.
 `tests/test_packaging.py` checks this and the other packaging rules. So these
 problems fail in the pull request, not after a tag exists.
 
-release-drafter writes the release notes from merged pull requests. It adds
-labels from the Conventional Commits prefix in the pull request title: `feat:`
-goes under new features, and `fix:` goes under bug fixes. This is another
-reason to use the correct prefix.
+On each merge, release-drafter lists the merged pull requests, and then Claude
+rewrites the list as notes for users. The list stays in the draft, under "Full
+changelog". A merge replaces changes that you make to the draft by hand, so
+edit it just before you publish. If Claude fails, the draft keeps its old
+notes, or gets the plain list if it had none, and the daily run tries again.
+Dependabot merges start no run, so the daily run also adds those.
+
+Claude signs in with the `CLAUDE_CODE_OAUTH_TOKEN` secret, which uses the
+maintainer's Claude subscription. Make a new one with `claude setup-token`. Do
+not use an API key. Claude reads pull request descriptions, which anyone can
+write, so its job has a read-only token and no Bash. A separate job saves the
+draft. Do not put the two jobs together.
+
+release-drafter adds labels from the Conventional Commits prefix in the pull
+request title: `feat:` goes under new features, and `fix:` goes under bug
+fixes. This is another reason to use the correct prefix.
 
 **Labels change only the section of the changelog, never the version.** Each
 release increases the patch number. In a semver project, `enhancement` would
@@ -238,11 +250,11 @@ The workflow sets the version number of the draft. release-drafter can only
 increase one number of the last tag, so in November it gave `2026.9.4`. So the
 workflow runs `scripts/next_calver.py`, which gives `.0` for this month or the
 next patch number. It gives that value to the action as the `version` input.
-On the 1st of each month, a scheduled run sets a new number on a draft that no
-merge has changed since the month started. The month is the month in New York.
-If a draft gives a version that is not this year and month, look at the log of
-that run. Do not change the tag by hand. The step fails with an error if it
-cannot read the latest release.
+A daily scheduled run sets a new number on a draft when the month changes, also
+if nothing was merged. The month is the month in New York. If a draft gives a
+version that is not this year and month, look at the log of that run. Do not
+change the tag by hand. The step fails with an error if it cannot read the
+latest release.
 
 The release workflow removes a `v` at the start of a tag before it writes the
 manifest. So a tag with a `v` still gives a correct version. This is
