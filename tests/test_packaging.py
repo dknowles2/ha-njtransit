@@ -242,7 +242,7 @@ def test_the_release_draft_is_numbered_by_calver() -> None:
     wrong number is still a number.
     """
     drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
-    steps = drafter["jobs"]["update_release_draft"]["steps"]
+    steps = drafter["jobs"]["list_changes"]["steps"]
     calver = [step for step in steps if step.get("id") == "calver"]
     assert calver, "no step computes the CalVer version"
     assert "scripts/next_calver.py" in calver[0]["run"]
@@ -261,10 +261,156 @@ def test_the_release_draft_rolls_over_on_the_first() -> None:
     """A draft last written in October must not still show October in November."""
     drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
     crons = [entry["cron"] for entry in drafter["on"]["schedule"]]
-    assert any(cron.split()[2] == "1" for cron in crons)
+    # A daily run includes the 1st.
+    assert any(cron.split()[2] in ("*", "1") for cron in crons)
     # The job must run on that schedule, not only on pushes. Before, it ran
     # only on `push`, so the cron would have done nothing.
     assert (
-        drafter["jobs"]["update_release_draft"]["if"]
-        == "github.event_name != 'pull_request'"
+        drafter["jobs"]["list_changes"]["if"] == "github.event_name != 'pull_request'"
     )
+
+
+def _drafter_step(job: str, name: str) -> dict[str, Any]:
+    workflow = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
+    steps: list[dict[str, Any]] = workflow["jobs"][job]["steps"]
+    return next(step for step in steps if step.get("name") == name)
+
+
+def test_claude_writes_the_notes_with_no_write_access() -> None:
+    """Claude reads text from any PR author, so its job must change nothing.
+
+    It must also use the subscription token. An API key has a separate bill.
+    """
+    drafter = yaml.safe_load((WORKFLOWS_DIR / "release-drafter.yml").read_text())
+    assert set(drafter["jobs"]["write_notes"]["permissions"].values()) == {"read"}
+
+    inputs = _drafter_step("write_notes", "Write the notes with Claude")["with"]
+    assert inputs["claude_code_oauth_token"] == "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"
+    assert "anthropic_api_key" not in inputs
+    assert '--tools "Read,Grep,Glob"' in inputs["claude_args"]
+
+
+GENERATED_NOTES = """## What's Changed
+
+## 🐞 Bug fixes
+
+* fix(blueprint): refresh the countdown (#146) @dknowles2
+
+## Installation
+
+Install through HACS.
+"""
+
+# Stands in for `gh`. It keeps the request body, so that a test can read it.
+FAKE_GH = """#!/bin/bash
+echo "$*" >>gh.log
+if [[ "$*" == *"--jq .draft"* ]]; then echo "${IS_DRAFT}"; fi
+if [[ "$*" == *"--jq [.[]"* ]]; then cat draft.json; fi
+if [[ "$*" == *"--input"* ]]; then cp release.json sent.json; fi
+"""
+
+
+def _run_with_fake_gh(
+    tmp_path: Path, step: dict[str, Any], **env: str
+) -> subprocess.CompletedProcess[str]:
+    fake = tmp_path / "bin" / "gh"
+    fake.parent.mkdir(exist_ok=True)
+    fake.write_text(FAKE_GH)
+    fake.chmod(0o755)
+    return subprocess.run(
+        ["bash", "-c", step["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
+            "GH_REPO": "owner/repo",
+            "TAG_NAME": "2026.12.2",
+            "NOTES": GENERATED_NOTES,
+            "IS_DRAFT": "true",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _save_draft(tmp_path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    step = _drafter_step("save_draft", "Save the draft")
+    defaults = {"RELEASE_ID": "1", "HAS_WRITTEN_NOTES": "false", "RESULT": ""}
+    return _run_with_fake_gh(tmp_path, step, **{**defaults, **env})
+
+
+def test_the_draft_gets_the_written_notes_then_the_changelog(tmp_path: Path) -> None:
+    """The written notes come first, and the installation steps stay visible."""
+    result = _save_draft(
+        tmp_path, RESULT=json.dumps({"markdown": "The countdown is correct."})
+    )
+    assert result.returncode == 0, result.stderr
+
+    sent = json.loads((tmp_path / "sent.json").read_text())
+    assert sent["tag_name"] == "2026.12.2"
+    assert sent["draft"] is True
+    visible, _, collapsed = sent["body"].partition("<details>")
+    assert visible.startswith("The countdown is correct.")
+    assert "Install through HACS." in visible
+    assert "(#146)" in collapsed
+    assert "Install" not in collapsed
+    assert "What's Changed" not in sent["body"]
+
+
+def test_a_failed_rewrite_never_replaces_written_notes(tmp_path: Path) -> None:
+    """With no text from Claude, only a draft with no written notes gets the list."""
+    result = _save_draft(tmp_path, HAS_WRITTEN_NOTES="true")
+    assert result.returncode != 0
+    assert not (tmp_path / "sent.json").exists()
+
+    result = _save_draft(tmp_path)
+    assert result.returncode == 0, result.stderr
+    sent = json.loads((tmp_path / "sent.json").read_text())
+    assert sent["body"].strip() == GENERATED_NOTES.strip()
+
+
+def test_a_release_published_during_the_run_is_not_changed(tmp_path: Path) -> None:
+    """A person can publish the draft while Claude writes."""
+    result = _save_draft(
+        tmp_path, IS_DRAFT="false", RESULT=json.dumps({"markdown": "Late."})
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "sent.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("event", "extra", "changed"),
+    [
+        ("schedule", "", "false"),
+        ("schedule", "\n* feat: a new sensor (#150) @dknowles2", "true"),
+        ("push", "", "true"),
+    ],
+)
+def test_the_daily_run_keeps_a_draft_that_is_up_to_date(
+    tmp_path: Path, event: str, extra: str, changed: str
+) -> None:
+    """The daily run must not remove a person's changes to the draft.
+
+    The draft here is the one that the save step writes, so this also checks
+    that both steps cut the list out of the notes in the same way.
+    """
+    saved = _save_draft(tmp_path, RESULT=json.dumps({"markdown": "Written."}))
+    assert saved.returncode == 0, saved.stderr
+    draft = json.loads((tmp_path / "sent.json").read_text())
+    draft["body"] = draft["body"].replace("Written.", "Edited by a person.")
+    (tmp_path / "draft.json").write_text(json.dumps({**draft, "id": 1}))
+
+    result = _run_with_fake_gh(
+        tmp_path,
+        _drafter_step("list_changes", "Compare with the current draft"),
+        GITHUB_EVENT_NAME=event,
+        NOTES=GENERATED_NOTES.replace("@dknowles2", f"@dknowles2{extra}"),
+    )
+    assert result.returncode == 0, result.stderr
+    output = (tmp_path / "output").read_text().splitlines()
+    assert f"changed={changed}" in output
+    assert "release_id=1" in output
+    assert "has_written_notes=true" in output
