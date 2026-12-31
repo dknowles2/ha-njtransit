@@ -1,7 +1,7 @@
 # We use Pillow and syrupy, but they are not listed here, on purpose.
 # `homeassistant` and `pytest-homeassistant` set their exact versions. A
 # second pin would either agree, or make it impossible to install this file.
-coverage==7.18.0
+coverage==7.18.1
 # Home Assistant needs this, but `pytest-homeassistant` does not include it,
 # so that it stays small. The integration serves a Lovelace card, so its
 # manifest declares `frontend`. Without this line, each test that sets up an
